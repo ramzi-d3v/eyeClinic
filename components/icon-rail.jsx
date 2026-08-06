@@ -12,10 +12,7 @@ export function IconRail() {
 
 	// Determine which railLinks to show based on current path
 	const isServicesSection =
-		pathname.startsWith("/services") ||
-		pathname.startsWith("/records") ||
-		pathname.startsWith("/appointments") ||
-		pathname.startsWith("/reports");
+		pathname.startsWith("/services");
 
 	const currentRailLinks = isServicesSection ? servicesRailLinks : businessRailLinks;
 

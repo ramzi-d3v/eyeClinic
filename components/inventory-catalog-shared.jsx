@@ -28,72 +28,36 @@ export const overviewCatalogTree = [
 // Inventory section catalog
 export const inventoryCatalogTree = [
 	{
-		title: "Glasses",
-		path: "#/inventory/glasses",
-		count: 18,
+		title: "Items",
+		path: "#/inventory/items",
 		isActive: true,
+		count: 18,
 		children: [
-			{
-				title: "Designer frames",
-				path: "#/inventory/frames/designer",
-				count: 6,
-				defaultOpen: true,
-				children: [
-					{ title: "Ray-Ban", path: "#/inventory/frames/designer/ray-ban", count: 4 },
-					{ title: "Oakley", path: "#/inventory/frames/designer/oakley", count: 3 },
-				],
-			},
-			{ title: "Kids frames", path: "#/inventory/frames/kids", count: 5 },
-			{ title: "Sunglasses", path: "#/inventory/frames/sunglasses", count: 7 },
-			{ title: "Add glasses", path: "#/inventory/glasses/new" },
-			{ title: "Glass brands", path: "#/inventory/glasses/brands" },
+			{ title: "Glasses", path: "#/inventory/items/glasses" },
+			{ title: "Frames", path: "#/inventory/items/frames" },
+			{ title: "Spectacles", path: "#/inventory/items/spectacles" },
 		],
 	},
-	{
-		title: "Lenses",
-		path: "#/inventory/lenses",
-		children: [
-			{ title: "Prescription lenses", path: "#/inventory/lenses/prescription" },
-			{ title: "Contact lenses", path: "#/inventory/lenses/contacts" },
-		],
-	},
-	{ title: "Solutions & Care", path: "#/inventory/solutions" },
 	{
 		title: "Medication",
 		path: "#/inventory/medication",
-		children: [
-			{ title: "Add medication", path: "#/inventory/medication/new" },
-		],
 	},
 	{
 		title: "Purchase Orders",
 		path: "#/inventory/purchase-orders",
-		children: [
-			{ title: "Create purchase order", path: "#/inventory/purchase-orders/new" },
-		],
 	},
-	{ title: "Suppliers", path: "#/inventory/suppliers" },
 ];
 
 // Batch section catalog
 export const batchCatalogTree = [
 	{
-		title: "Batch Management",
-		path: "#/batches",
+		title: "Batches",
+		path: "#/inventory/batches",
 		isActive: true,
 		children: [
-			{ title: "Create batch", path: "#/batches/new" },
-			{ title: "View all batches", path: "#/batches/list" },
-			{ title: "Batch reports", path: "#/batches/reports" },
+			{ title: "batches", path: "#/inventory/batches/all" },
+			{ title: "Batch Management", path: "#/inventory/batches/management" },
 		],
-	},
-	{
-		title: "Batch History",
-		path: "#/batches/history",
-	},
-	{
-		title: "Batch Analytics",
-		path: "#/batches/analytics",
 	},
 ];
 
@@ -104,18 +68,21 @@ export const defectsCatalogTree = [
 		path: "#/defects",
 		isActive: true,
 		children: [
-			{ title: "Report defect", path: "#/defects/new" },
-			{ title: "Open defects", path: "#/defects/open" },
-			{ title: "Resolved defects", path: "#/defects/resolved" },
+			{ title: "Defect Report", path: "#/defects/report" },
 		],
 	},
+];
+
+// Storage section catalog
+export const storageCatalogTree = [
 	{
-		title: "Quality Control",
-		path: "#/defects/quality-control",
-	},
-	{
-		title: "Defect Analytics",
-		path: "#/defects/analytics",
+		title: "Storage",
+		path: "#/inventory/storage",
+		isActive: true,
+		children: [
+			{ title: "Warehouse", path: "#/inventory/storage/warehouse" },
+			{ title: "Stock Alerts", path: "#/inventory/storage/stock-alerts" },
+		],
 	},
 ];
 

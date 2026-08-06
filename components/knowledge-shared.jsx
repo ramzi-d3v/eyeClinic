@@ -5,6 +5,7 @@ import {
 	BarChart2Icon,
 	BoxIcon,
 	AlertCircleIcon,
+	WarehouseIcon,
 } from "lucide-react";
 
 // Services (Clinic/Optical) dashboard railLinks
@@ -12,23 +13,24 @@ export const servicesRailLinks = [
 	{ title: "Dashboard", path: "/services", icon: <LayoutDashboardIcon /> },
 	{
 		title: "Clinical Records",
-		path: "/records",
+		path: "/services/records",
 		icon: <FolderClosedIcon />,
 	},
-	{ title: "Appointments", path: "/appointments", icon: <CalendarDaysIcon /> },
-	{ title: "Reports", path: "/reports", icon: <BarChart2Icon /> },
+	{ title: "Appointments", path: "/services/appointments", icon: <CalendarDaysIcon /> },
+	{ title: "Reports", path: "/services/reports", icon: <BarChart2Icon /> },
 ];
 
 // Business (Inventory) dashboard railLinks
 export const businessRailLinks = [
-	{ title: "Overview", path: "/overview", icon: <LayoutDashboardIcon /> },
+	{ title: "Overview", path: "/inventory/overview", icon: <LayoutDashboardIcon /> },
 	{
 		title: "Inventory",
 		path: "/inventory",
 		icon: <FolderClosedIcon />,
 	},
-	{ title: "Batch", path: "/batch", icon: <BoxIcon /> },
-	{ title: "Defects", path: "/defects", icon: <AlertCircleIcon /> },
+	{ title: "Batch", path: "/inventory/batches", icon: <BoxIcon /> },
+	{ title: "Defects", path: "/inventory/defects", icon: <AlertCircleIcon /> },
+	{ title: "Storage", path: "/inventory/storage", icon: <WarehouseIcon /> },
 ];
 
 // Default export for backward compatibility

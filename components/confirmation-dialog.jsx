@@ -39,7 +39,7 @@ export function ConfirmationDialog({
 					<DialogTitle>{title}</DialogTitle>
 					{description && <DialogDescription>{description}</DialogDescription>}
 				</DialogHeader>
-				<DialogFooter className="flex gap-2 sm:justify-end">
+				<DialogFooter className="mt-8 flex gap-2 sm:justify-end">
 					<Button onClick={handleCancel} variant="outline">
 						{cancelText}
 					</Button>

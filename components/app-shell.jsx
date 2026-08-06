@@ -9,6 +9,7 @@ import { InventorySidebar } from "@/components/inventory-sidebar";
 import { OverviewSidebar } from "@/components/overview-sidebar";
 import { BatchSidebar } from "@/components/batch-sidebar";
 import { DefectsSidebar } from "@/components/defects-sidebar";
+import { StorageSidebar } from "@/components/storage-sidebar";
 import { IconRail } from "@/components/icon-rail";
 
 export function AppShell({
@@ -19,14 +20,18 @@ export function AppShell({
 	const pathname = usePathname();
 	let Sidebar = ServicesSidebar;
 
-	if (pathname.startsWith("/overview")) {
+	if (pathname.startsWith("/inventory/overview")) {
 		Sidebar = OverviewSidebar;
+	} else if (pathname.startsWith("/inventory/batches")) {
+		Sidebar = BatchSidebar;
+	} else if (pathname.startsWith("/inventory/defects")) {
+		Sidebar = DefectsSidebar;
+	} else if (pathname.startsWith("/inventory/storage")) {
+		Sidebar = StorageSidebar;
 	} else if (pathname.startsWith("/inventory")) {
 		Sidebar = InventorySidebar;
-	} else if (pathname.startsWith("/batch")) {
-		Sidebar = BatchSidebar;
-	} else if (pathname.startsWith("/defects")) {
-		Sidebar = DefectsSidebar;
+	} else if (pathname.startsWith("/services")) {
+		Sidebar = ServicesSidebar;
 	}
 
 	return (

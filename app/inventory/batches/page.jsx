@@ -2,7 +2,7 @@ import { AuthGuard } from "@/components/auth-guard";
 import { RequireAdmin } from "@/components/require-admin";
 import { AppShell } from "@/components/app-shell";
 
-export default function BatchPage() {
+export default function BatchesPage() {
 	return (
 		<AuthGuard>
 			<RequireAdmin>

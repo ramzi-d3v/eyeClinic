@@ -60,7 +60,7 @@ export function ToastContainer() {
 	const { toasts, removeToast } = useToast();
 
 	return (
-		<div className="fixed bottom-4 right-4 z-[100] flex max-w-md flex-col gap-2 pointer-events-none">
+		<div className="fixed bottom-8 right-8 z-[100] flex max-w-md flex-col gap-3 pointer-events-none">
 			<AnimatePresence mode="popLayout">
 				{toasts.map((toast) => (
 					<div key={toast.id} className="pointer-events-auto">

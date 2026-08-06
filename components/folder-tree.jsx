@@ -35,7 +35,7 @@ function TreeNode({ node }) {
                 <SidebarMenuButton
                     className="gap-2 ps-2"
                     isActive={node.isActive}
-                    render={<Link href={node.path} />}><FolderIcon className="text-primary" /><span className="truncate">{node.title}</span>{node.count != null && <TreeCount value={node.count} />}</SidebarMenuButton>
+                    render={<Link href={node.path} />}><div className="size-1.5 rounded-full bg-primary opacity-50" /><span className="truncate">{node.title}</span>{node.count != null && <TreeCount value={node.count} />}</SidebarMenuButton>
             </SidebarMenuItem>
         );
 	}
