@@ -1,4 +1,4 @@
-// import fixed from "./index" ............................
+// firebase/databaseOperations.js
 
 import {
   collection,
@@ -11,11 +11,17 @@ import {
   getDoc,
   query,
   where,
+  setDoc, // <-- This was missing!
 } from "firebase/firestore";
 
 import firebase from "./firebaseInit";
 
 const { db } = firebase;
+
+// ============================================
+// ORIGINAL FUNCTIONS (keep as is)
+// ============================================
+
 const createDocument = async (data, cln) => {
   try {
     const docRef = await addDoc(collection(db, cln), data);
@@ -32,26 +38,32 @@ const createDocument = async (data, cln) => {
 const fetchDocuments = async (cln) => {
   let items = [];
   try {
-    const docsQuery = query(collection(db, cln), orderBy("createdAt", "desc"));
+    const docsQuery = query(
+      collection(db, cln), 
+      orderBy("createdAt", "desc")
+    );
     const querySnapshot = await getDocs(docsQuery);
 
     querySnapshot.forEach((doc) => {
-      const item = { ...doc.data(), id: doc.id };
+      const data = doc.data();
+      const item = { 
+        ...data, 
+        id: doc.id,
+        value: data.value || data.name || data.label || "Unnamed"
+      };
       items.push(item);
     });
 
     return { didSucceed: true, items };
   } catch (error) {
-    console.log("errorrrr....", error);
+    console.error("Error fetching documents:", error);
     return { didSucceed: false, items };
   }
 };
 
 const updateDocument = async (collection, docId, data) => {
-
   try {
     await updateDoc(doc(db, collection, docId), data);
-
     return { didSucceed: true };
   } catch (error) {
     console.log("errorrrr....", error);
@@ -62,7 +74,6 @@ const updateDocument = async (collection, docId, data) => {
 const deleteDocument = async (collection, docId) => {
   try {
     await deleteDoc(doc(db, collection, docId));
-
     return { didSucceed: true };
   } catch (error) {
     console.log("errorrrr....", error);
@@ -73,7 +84,6 @@ const deleteDocument = async (collection, docId) => {
 const getSingleDocument = async (collection, docId) => {
   try {
     const docSnap = await getDoc(doc(db, collection, docId));
-
     if (docSnap.exists()) {
       return { didSucceed: true, document: docSnap.data() };
     } else {
@@ -89,7 +99,145 @@ const getSingleDocument = async (collection, docId) => {
   }
 };
 
-//Featured Tours.......................................................................................
+// ============================================
+// NEW CATEGORY FUNCTIONS FOR INPUTS SUBCOLLECTIONS
+// ============================================
+
+// Get or create a category document with a specific ID
+const getOrCreateCategory = async (categoryName) => {
+  try {
+    const docRef = doc(db, "inputs", categoryName);
+    const docSnap = await getDoc(docRef);
+    
+    if (!docSnap.exists()) {
+      // Create the category document with the category name as ID
+      await setDoc(docRef, {
+        name: categoryName,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    
+    return { didSucceed: true, categoryId: categoryName };
+  } catch (error) {
+    console.error("Error getting/creating category:", error);
+    return { didSucceed: false };
+  }
+};
+
+// Create an item in a category's items subcollection
+const createCategoryItem = async (categoryName, data) => {
+  try {
+    // Ensure category exists
+    const categoryResult = await getOrCreateCategory(categoryName);
+    if (!categoryResult.didSucceed) {
+      return { didSucceed: false };
+    }
+
+    const docRef = await addDoc(
+      collection(db, "inputs", categoryName, "items"),
+      data
+    );
+    
+    return { didSucceed: true, docId: docRef.id };
+  } catch (error) {
+    console.error("Error creating category item:", error);
+    return { didSucceed: false };
+  }
+};
+
+// Fetch all items from a category's items subcollection
+const fetchCategoryItems = async (categoryName) => {
+  let items = [];
+  try {
+    // Check if category exists
+    const docRef = doc(db, "inputs", categoryName);
+    const docSnap = await getDoc(docRef);
+    
+    if (!docSnap.exists()) {
+      return { didSucceed: true, items: [] };
+    }
+
+    const docsQuery = query(
+      collection(db, "inputs", categoryName, "items"),
+      orderBy("createdAt", "desc")
+    );
+    const querySnapshot = await getDocs(docsQuery);
+
+    querySnapshot.forEach((doc) => {
+      const item = { ...doc.data(), id: doc.id };
+      items.push(item);
+    });
+
+    return { didSucceed: true, items };
+  } catch (error) {
+    console.error("Error fetching category items:", error);
+    return { didSucceed: false, items: [] };
+  }
+};
+
+// Delete an item from a category's items subcollection
+const deleteCategoryItem = async (categoryName, itemId) => {
+  try {
+    await deleteDoc(doc(db, "inputs", categoryName, "items", itemId));
+    return { didSucceed: true };
+  } catch (error) {
+    console.error("Error deleting category item:", error);
+    return { didSucceed: false };
+  }
+};
+
+// Update an item in a category's items subcollection
+const updateCategoryItem = async (categoryName, itemId, data) => {
+  try {
+    await updateDoc(doc(db, "inputs", categoryName, "items", itemId), data);
+    return { didSucceed: true };
+  } catch (error) {
+    console.error("Error updating category item:", error);
+    return { didSucceed: false };
+  }
+};
+
+// Get a single item from a category's items subcollection
+const getCategoryItem = async (categoryName, itemId) => {
+  try {
+    const docSnap = await getDoc(doc(db, "inputs", categoryName, "items", itemId));
+    if (docSnap.exists()) {
+      return { didSucceed: true, item: { ...docSnap.data(), id: docSnap.id } };
+    } else {
+      return { didSucceed: true, item: null };
+    }
+  } catch (error) {
+    console.error("Error fetching category item:", error);
+    return { didSucceed: false };
+  }
+};
+
+// Delete a category document and all its items
+const deleteCategory = async (categoryName) => {
+  try {
+    // First delete all items in the subcollection
+    const itemsResult = await fetchCategoryItems(categoryName);
+    if (itemsResult.didSucceed) {
+      for (const item of itemsResult.items) {
+        await deleteCategoryItem(categoryName, item.id);
+      }
+    }
+    
+    // Then delete the category document
+    await deleteDoc(doc(db, "inputs", categoryName));
+    return { didSucceed: true };
+  } catch (error) {
+    console.error("Error deleting category:", error);
+    return { didSucceed: false };
+  }
+};
+
+// ============================================
+// TOUR / FILTER FUNCTIONS (keep as is)
+// ============================================
+
+// Featured Tours
 const fetchFeaturedTours = async () => {
   let items = [];
   try {
@@ -100,7 +248,6 @@ const fetchFeaturedTours = async () => {
     );
     const querySnapshot = await getDocs(qr);
     querySnapshot.forEach((doc) => {
-      // doc.data() is never undefined for query doc snapshots.......
       const item = { ...doc.data(), id: doc.id };
       items.push(item);
     });
@@ -111,7 +258,6 @@ const fetchFeaturedTours = async () => {
   }
 };
 
-//doc get by matchihng a  multiple fields that are just a strings . eg. title,.........................
 // Function to create a Firestore query with dynamic where clauses
 const createDynamicQuery = (db, collectionName, filters, orderByData) => {
   let q = collection(db, collectionName);
@@ -139,10 +285,7 @@ const createDynamicQuery = (db, collectionName, filters, orderByData) => {
 
 const getSingleDocByFieldName = async (cln, userFilters) => {
   try {
-    // Usage
-
     const qr = createDynamicQuery(db, cln, userFilters);
-
     const docSnap = await getDocs(qr);
 
     if (!docSnap.empty) {
@@ -150,7 +293,6 @@ const getSingleDocByFieldName = async (cln, userFilters) => {
       docSnap.forEach((doc) => {
         item = { ...doc.data(), id: doc.id };
       });
-
       return {
         didSucceed: true,
         document: item,
@@ -167,10 +309,7 @@ const getSingleDocByFieldName = async (cln, userFilters) => {
 
 const getMultipleDocsByFieldNames = async (cln, userFilters, orderByData) => {
   try {
-    // Usage
-
     const qr = createDynamicQuery(db, cln, userFilters, orderByData);
-
     const docSnap = await getDocs(qr);
 
     if (!docSnap.empty) {
@@ -180,7 +319,6 @@ const getMultipleDocsByFieldNames = async (cln, userFilters, orderByData) => {
         item = { ...doc.data(), id: doc.id };
         itemsArrary = [...itemsArrary, item];
       });
-
       return {
         didSucceed: true,
         documents: itemsArrary,
@@ -195,22 +333,18 @@ const getMultipleDocsByFieldNames = async (cln, userFilters, orderByData) => {
   }
 };
 
-//filter tours.......................................................
+// Filter tours
 const getFilteredTours = async (cln, searchOptions) => {
   let items = [];
   try {
-    // Function to fetch tours based on multiple filters.......................
-
     let tourQuery = collection(db, cln);
 
-    // Apply filters...........................................................
-
-    //tour focus...............................................
+    // Tour focus
     if (searchOptions.focus !== undefined && searchOptions.focus !== "") {
       tourQuery = query(tourQuery, where("focus", "==", searchOptions.focus));
     }
-    //.........................................................
 
+    // Duration
     if (searchOptions.duration !== undefined && searchOptions.duration !== "") {
       const minValue = searchOptions.duration.value[0];
       const maxValue = searchOptions.duration.value[1];
@@ -223,7 +357,7 @@ const getFilteredTours = async (cln, searchOptions) => {
       );
     }
 
-    //when........................................
+    // Months
     if (searchOptions.months !== undefined && searchOptions.months !== "") {
       tourQuery = query(
         tourQuery,
@@ -235,22 +369,20 @@ const getFilteredTours = async (cln, searchOptions) => {
     }
 
     tourQuery = query(tourQuery, orderBy("createdAt", "desc"));
-    //get docs....
+    
     const querySnapshot = await getDocs(tourQuery);
     querySnapshot.forEach((doc) => {
-      // doc.data() is never undefined for query doc snapshots
       const item = { ...doc.data(), id: doc.id };
       items.push(item);
     });
 
-    //destination(done after docs have been fetched)..............................
+    // Destination filter (done after docs have been fetched)
     if (
       searchOptions.destination !== undefined &&
       searchOptions.destination !== "" &&
       items.length > 0
     ) {
       let filteredTours = [];
-      //iterating through tours array
       items.forEach((item) => {
         const hasDestination = item.itinerary.some(
           (itn) => itn.destination == searchOptions.destination
@@ -259,20 +391,15 @@ const getFilteredTours = async (cln, searchOptions) => {
           filteredTours.push(item);
         }
       });
-
       items = [...filteredTours];
     }
 
     return { didSucceed: true, items };
   } catch (error) {
-    console.log(
-      "error......................................................................",
-      error
-    );
+    console.log("error......................................................................", error);
     return { didSucceed: false, items };
   }
 };
-//end of filter tours................................
 
 const getMultipleDocsByIds = async (cln, ids) => {
   if (!ids || ids.length === 0) return { didSucceed: true, documents: [] };
@@ -305,7 +432,12 @@ const getMultipleDocsByIds = async (cln, ids) => {
   }
 };
 
+// ============================================
+// EXPORTS
+// ============================================
+
 export {
+  // Original functions
   createDocument,
   updateDocument,
   deleteDocument,
@@ -316,4 +448,12 @@ export {
   getSingleDocByFieldName,
   getMultipleDocsByFieldNames,
   getMultipleDocsByIds,
+  // New category functions
+  getOrCreateCategory,
+  createCategoryItem,
+  fetchCategoryItems,
+  deleteCategoryItem,
+  updateCategoryItem,
+  getCategoryItem,
+  deleteCategory,
 };

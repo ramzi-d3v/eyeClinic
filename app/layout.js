@@ -1,11 +1,13 @@
 import { Source_Sans_3, Lora, Geist_Mono } from "next/font/google";
 import "./globals.css";
-
+import { Toaster } from "sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthProvider } from "@/context/auth-context"
-import { ThemeProvider } from "@/components/theme-provider"
+import { AppDataProvider } from "@/context/app-data-context"
+import { ThemeProvider } from "@/components/appshell/theme-provider"
 import { ToastProvider } from "@/context/toast-context"
-import { ToastContainer } from "@/components/toast"
+import { ToastContainer } from "@/components/appshell/toast"
+import { ServicesProvider } from "@/lib/services-store"
 
 const sourceSans = Source_Sans_3({
   variable: "--font-source-sans",
@@ -45,12 +47,27 @@ export default function RootLayout({ children }) {
           enableSystem
         >
           <AuthProvider>
-            <ToastProvider>
-              <TooltipProvider>
-                {children}
-                <ToastContainer />
-              </TooltipProvider>
-            </ToastProvider>
+            <AppDataProvider>
+              <ToastProvider>
+                <TooltipProvider>
+                  {/*
+                    ServicesProvider is the one domain store still mounted
+                    here rather than in a section layout: /shop/reports reads
+                    live appointment data from it (see components/services/
+                    reports-view.jsx), and it isn't Firestore-backed, so a
+                    second mount under /services would diverge from this one
+                    instead of sharing it. Everything else lives in
+                    app/shop/layout.js or app/admin/layout.js — see the
+                    comments there.
+                  */}
+                  <ServicesProvider>
+                    {children}
+                    <Toaster />
+                    <ToastContainer />
+                  </ServicesProvider>
+                </TooltipProvider>
+              </ToastProvider>
+            </AppDataProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

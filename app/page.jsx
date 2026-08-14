@@ -1,5 +1,5 @@
-import { AuthGuard } from "@/components/auth-guard";
-import { HomeContent } from "@/components/home-content";
+import { AuthGuard } from "@/components/appshell/auth-guard";
+import { HomeContent } from "@/components/appshell/home-content";
 
 export default function DemoPage() {
 	return (

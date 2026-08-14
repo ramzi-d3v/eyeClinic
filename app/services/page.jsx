@@ -1,7 +1,7 @@
-import { AuthGuard } from "@/components/auth-guard";
-import { RequireAdmin } from "@/components/require-admin";
-import { AppShell } from "@/components/app-shell";
-import { ServicesDashboard } from "@/components/services-dashboard";
+import { AuthGuard } from "@/components/appshell/auth-guard";
+import { RequireAdmin } from "@/components/appshell/require-admin";
+import { AppShell } from "@/components/appshell/app-shell";
+import { ServicesDashboard } from "@/components/appshell/services-dashboard";
 
 export default function ServicesPage() {
 	return (
