@@ -252,7 +252,7 @@ function InventoryValueCard() {
 /**
  * MarginGauge
  * Average markup across everything priced — the health of pricing itself,
- * not of stock levels. SKUs with no selling price are skipped so unpriced
+ * not of stock levels. Products with no selling price are skipped so unpriced
  * rows can't drag the average toward zero.
  */
 function MarginGauge() {
@@ -294,7 +294,7 @@ function MarginGauge() {
 					notchCornerRadius={2}
 				/>
 				<span className="text-xs text-muted-foreground">
-					{priced} priced SKU{priced === 1 ? "" : "s"}
+					{priced} priced product{priced === 1 ? "" : "s"}
 				</span>
 			</CardContent>
 		</Card>

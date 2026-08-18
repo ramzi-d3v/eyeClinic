@@ -5,7 +5,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { IconPackage, IconPlus } from "@tabler/icons-react";
 
-import { useInventory } from "@/lib/inventory-store";
+import { useInventory, PRODUCT_CATEGORIES } from "@/lib/inventory-store";
 import { useInputs } from "@/lib/inputLib";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,7 +29,6 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 
 const DEFAULT_ITEM = {
-  sku: "",
   model: "",
   category: "",
   brand: "",
@@ -51,7 +50,7 @@ const DEFAULT_ITEM = {
  */
 export function AddItemDialog({ categoryFilter, trigger }) {
   const { addItem, batches } = useInventory();
-  const { categories, brands, suppliers } = useInputs();
+  const { brands, suppliers } = useInputs();
 
   const [open, setOpen] = React.useState(false);
   const [formData, setFormData] = React.useState(DEFAULT_ITEM);
@@ -67,7 +66,7 @@ export function AddItemDialog({ categoryFilter, trigger }) {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!formData.model.trim()) {
@@ -81,8 +80,7 @@ export function AddItemDialog({ categoryFilter, trigger }) {
 
     setIsSubmitting(true);
     try {
-      const item = addItem({
-        sku: formData.sku.trim() || undefined,
+      const { didSucceed, item } = await addItem({
         model: formData.model.trim(),
         category: categoryFilter || formData.category,
         brand: formData.brand || "",
@@ -95,11 +93,15 @@ export function AddItemDialog({ categoryFilter, trigger }) {
         notes: formData.notes?.trim() || "",
       });
 
-      const batch = batches.find((b) => b.id === formData.batchId);
-      toast.success(
-        batch ? `${item.model} added to batch ${batch.batchNumber}` : `${item.model} added`
-      );
-      setOpen(false);
+      if (didSucceed) {
+        const batch = batches.find((b) => b.id === formData.batchId);
+        toast.success(
+          batch ? `${item?.model || "Item"} added to batch ${batch.batchNumber}` : `${item?.model || "Item"} added`
+        );
+        setOpen(false);
+      } else {
+        toast.error("Failed to add item to database. Please try again.");
+      }
     } catch (error) {
       console.error("Error adding item:", error);
       toast.error("Something went wrong. Please try again.");
@@ -117,7 +119,7 @@ export function AddItemDialog({ categoryFilter, trigger }) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger>{triggerElement}</DialogTrigger>
+      <DialogTrigger asChild>{triggerElement}</DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -130,34 +132,19 @@ export function AddItemDialog({ categoryFilter, trigger }) {
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Model & SKU */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="model" className="text-xs font-medium text-muted-foreground">
-                Model name <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="model"
-                placeholder="e.g., Aviator classic"
-                value={formData.model}
-                onChange={(e) => handleChange("model", e.target.value)}
-                disabled={isSubmitting}
-                className="h-9"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="sku" className="text-xs font-medium text-muted-foreground">
-                SKU
-              </Label>
-              <Input
-                id="sku"
-                placeholder="e.g., RB-AV-001"
-                value={formData.sku}
-                onChange={(e) => handleChange("sku", e.target.value)}
-                disabled={isSubmitting}
-                className="h-9"
-              />
-            </div>
+          {/* Model — stock is tracked per batch, so there's no SKU to enter */}
+          <div className="space-y-1.5">
+            <Label htmlFor="model" className="text-xs font-medium text-muted-foreground">
+              Model name <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="model"
+              placeholder="e.g., Aviator classic"
+              value={formData.model}
+              onChange={(e) => handleChange("model", e.target.value)}
+              disabled={isSubmitting}
+              className="h-9"
+            />
           </div>
 
           {/* Category & Batch — the batch picker is the reason this dialog exists */}
@@ -178,9 +165,9 @@ export function AddItemDialog({ categoryFilter, trigger }) {
                     <SelectValue placeholder="Select category" />
                   </SelectTrigger>
                   <SelectContent>
-                    {categories.map((cat) => (
-                      <SelectItem key={cat} value={cat}>
-                        {cat}
+                    {PRODUCT_CATEGORIES.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
                       </SelectItem>
                     ))}
                   </SelectContent>

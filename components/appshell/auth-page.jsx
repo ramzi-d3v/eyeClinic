@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
 import Cookies from "js-cookie";
@@ -10,6 +11,8 @@ import {
 	signInWithPopup,
 	GoogleAuthProvider,
 	sendEmailVerification,
+	setPersistence,
+	browserLocalPersistence,
 } from "firebase/auth";
 import firebase from "@/firebase/firebaseInit";
 import { createDocument, getSingleDocByFieldName } from "@/firebase/databaseOperations";
@@ -33,6 +36,7 @@ import {
 	UserIcon,
 	CircleAlertIcon,
 	CircleCheckIcon,
+	LoaderCircleIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -73,18 +77,46 @@ function describeAuthError(error) {
 		case "auth/popup-closed-by-user":
 		case "auth/cancelled-popup-request":
 			return null; // user dismissed the popup — not worth showing an error for
+		case "auth/popup-blocked":
+			return "Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.";
+		case "auth/network-request-failed":
+			return "Couldn't reach the sign-in service. Check your connection and try again.";
+		case "auth/too-many-requests":
+			return "Too many attempts. Wait a moment and try again.";
+		// The next three are project configuration, not anything the person
+		// signing in can fix — so they name the setting instead of asking
+		// them to "try again" at something that will keep failing.
+		case "auth/unauthorized-domain":
+			return "This site isn't an authorised sign-in domain. Add it in Firebase Console → Authentication → Settings → Authorised domains.";
+		case "auth/operation-not-allowed":
+			return "Google sign-in isn't enabled for this project. Turn it on in Firebase Console → Authentication → Sign-in method.";
+		case "auth/account-exists-with-different-credential":
+			return "An account with this email already exists using a different sign-in method.";
 		default:
-			// A rare browser-storage hiccup (IndexedDB torn down mid-flow — third-party
-			// storage blockers, multiple tabs, or a page reload during the popup flow)
-			// surfaces as a raw "database is closing" DOMException, not an auth/* code.
+			// A browser-storage failure (IndexedDB unavailable or torn down
+			// mid-flow — private windows, third-party storage blockers, another
+			// tab, or a Fast Refresh reload while the popup is open) surfaces as
+			// a raw "database is closing" DOMException, not an auth/* code.
+			// firebaseInit.js now falls back through other persistence
+			// mechanisms, so reaching this should mean storage is blocked
+			// outright rather than merely interrupted.
 			if (/database|indexeddb/i.test(error.message ?? "")) {
-				return "Something interrupted the sign-in. Please try again.";
+				return "Your browser is blocking the storage sign-in needs. Allow cookies and site data for this site, or try a normal (non-private) window.";
 			}
 			return error.message || "Something went wrong. Please try again.";
 	}
 }
 
+// The IndexedDB failure behind "Database is closing/hidden" — a raw
+// DOMException with no auth/* code, so it can only be recognised by message.
+const isStorageError = (error) =>
+	!error?.code && /database|indexeddb/i.test(error?.message ?? "");
+
 function showAuthError(setNotice, error) {
+	// The mapped copy above is deliberately non-technical, which means the
+	// actual code/message would otherwise be lost — log the raw error so a
+	// failure is still diagnosable from the console.
+	console.error("[auth]", error?.code ?? "(no code)", error);
 	const text = describeAuthError(error);
 	if (text) setNotice({ type: "error", text });
 }
@@ -100,7 +132,10 @@ export function AuthPage() {
 	const [name, setName] = useState("");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
-	const [isSubmitting, setIsSubmitting] = useState(false);
+	// Tracks which provider is in flight ("email" | "google" | null) so only
+	// the button you actually pressed shows a spinner.
+	const [pending, setPending] = useState(null);
+	const isSubmitting = pending !== null;
 	const [notice, setNotice] = useState(null); // { type: "error" | "success", text }
 	const fadeUp = makeFadeUp();
 
@@ -133,7 +168,7 @@ export function AuthPage() {
 			return;
 		}
 
-		setIsSubmitting(true);
+		setPending("email");
 		try {
 			if (isSignIn) {
 				const credentials = await signInWithEmailAndPassword(auth, email, password);
@@ -169,7 +204,7 @@ export function AuthPage() {
 					type: "error",
 					text: "Something went wrong while saving your account.",
 				});
-				setIsSubmitting(false);
+				setPending(null);
 				return;
 			}
 
@@ -181,27 +216,64 @@ export function AuthPage() {
 		} catch (error) {
 			showAuthError(setNotice, error);
 		}
-		setIsSubmitting(false);
+		setPending(null);
 	};
 
 	const handleGoogleSignIn = async () => {
 		setNotice(null);
-		setIsSubmitting(true);
+		setPending("google");
+
+		// Step 1 — the sign-in itself. Kept in its own try so only a genuine
+		// auth failure reports as one.
+		let user;
 		try {
 			const result = await signInWithPopup(auth, new GoogleAuthProvider());
-			const token = await result.user.getIdToken();
+			user = result.user;
+		} catch (error) {
+			// "Database is closing/hidden": the IndexedDB connection Auth was
+			// using went away mid-flow. firebaseInit.js already prefers
+			// localStorage, but the popup resolver can still reach for
+			// IndexedDB, so pin persistence to localStorage for this session
+			// and try once more before giving up on the whole sign-in.
+			if (isStorageError(error)) {
+				console.warn("[auth] storage failed mid-popup, retrying on localStorage", error);
+				try {
+					await setPersistence(auth, browserLocalPersistence);
+					const retry = await signInWithPopup(auth, new GoogleAuthProvider());
+					user = retry.user;
+				} catch (retryError) {
+					showAuthError(setNotice, retryError);
+					setPending(null);
+					return;
+				}
+			} else {
+				showAuthError(setNotice, error);
+				setPending(null);
+				return;
+			}
+		}
+
+		// Step 2 — the Firestore profile. The account exists and the session is
+		// live from here on, so a failure below is not "sign-in was
+		// interrupted"; saying so would send someone round the login loop
+		// forever when signing in already worked.
+		try {
+			const token = await user.getIdToken();
 			Cookies.set("authToken", token, { path: "/", expires: 7 });
 
 			const { didSucceed, document } = await getSingleDocByFieldName("users", [
-				{ fieldName: "userId", value: result.user.uid },
+				{ fieldName: "userId", value: user.uid },
 			]);
 
+			// A failed *lookup* must not fall through to creating a profile —
+			// didSucceed false means "couldn't tell", and treating that as
+			// "no profile yet" would write a duplicate on every retry.
 			if (didSucceed && !document) {
-				await createDocument(
+				const created = await createDocument(
 					{
-						name: result.user.displayName || "",
-						email: result.user.email,
-						userId: result.user.uid,
+						name: user.displayName || "",
+						email: user.email,
+						userId: user.uid,
 						roles: [],
 						isAdmin: false,
 						isActive: false,
@@ -210,12 +282,31 @@ export function AuthPage() {
 					},
 					"users"
 				);
+				if (!created.didSucceed) {
+					setNotice({
+						type: "error",
+						text: "Signed in, but your profile couldn't be saved. Refresh to try again.",
+					});
+					setPending(null);
+					return;
+				}
+			} else if (!didSucceed) {
+				setNotice({
+					type: "error",
+					text: "Signed in, but your profile couldn't be loaded. Refresh to try again.",
+				});
+				setPending(null);
+				return;
 			}
 
 			router.push("/");
 		} catch (error) {
-			showAuthError(setNotice, error);
-			setIsSubmitting(false);
+			console.error("[auth] profile step failed after Google sign-in", error);
+			setNotice({
+				type: "error",
+				text: "Signed in, but your profile couldn't be loaded. Refresh to try again.",
+			});
+			setPending(null);
 		}
 	};
 
@@ -254,7 +345,7 @@ export function AuthPage() {
 				<Button
                     className="absolute top-7 left-5"
                     variant="ghost"
-                    render={<a href="/" />}
+                    render={<Link href="/" />}
                     nativeButton={false}><ChevronLeftIcon data-icon="inline-start" />Home</Button>
 				<ThemeSwitcher className="absolute top-7 right-5" />
 
@@ -270,9 +361,10 @@ export function AuthPage() {
 					>
 						<button
 							type="button"
+							disabled={isSubmitting}
 							onClick={() => switchMode("signin")}
 							className={cn(
-								"relative rounded-md text-sm font-medium transition-colors",
+								"relative rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-60",
 								isSignIn
 									? "text-foreground"
 									: "text-muted-foreground hover:text-foreground"
@@ -289,9 +381,10 @@ export function AuthPage() {
 						</button>
 						<button
 							type="button"
+							disabled={isSubmitting}
 							onClick={() => switchMode("signup")}
 							className={cn(
-								"relative rounded-md text-sm font-medium transition-colors",
+								"relative rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-60",
 								!isSignIn
 									? "text-foreground"
 									: "text-muted-foreground hover:text-foreground"
@@ -309,7 +402,7 @@ export function AuthPage() {
 					</motion.div>
 
 					<motion.div {...fadeUp()} className="flex flex-col space-y-1">
-						<h1 className="font-bold text-2xl tracking-wide">
+						<h1 className="font-bold text-2xl tracking-wide title-gradient">
 							{isSignIn ? "Welcome Back!" : "Join Now!"}
 						</h1>
 						<p className="text-base text-muted-foreground">
@@ -350,8 +443,12 @@ export function AuthPage() {
 
 					<motion.div {...fadeUp()} className="space-y-2">
 						<Button className="w-full" disabled={isSubmitting} onClick={handleGoogleSignIn} type="button">
-							<GoogleIcon data-icon="inline-start" />
-							Continue with Google
+							{pending === "google" ? (
+								<LoaderCircleIcon data-icon="inline-start" className="animate-spin" />
+							) : (
+								<GoogleIcon data-icon="inline-start" />
+							)}
+							{pending === "google" ? "Connecting to Google…" : "Continue with Google"}
 						</Button>
 					</motion.div>
 
@@ -427,7 +524,16 @@ export function AuthPage() {
 
 						<motion.div {...fadeUp()}>
 							<Button className="w-full" disabled={isSubmitting} type="submit">
-								{isSignIn ? "Login With Email" : "Sign Up With Email"}
+								{pending === "email" && (
+									<LoaderCircleIcon data-icon="inline-start" className="animate-spin" />
+								)}
+								{pending === "email"
+									? isSignIn
+										? "Signing in…"
+										: "Creating account…"
+									: isSignIn
+										? "Login With Email"
+										: "Sign Up With Email"}
 							</Button>
 						</motion.div>
 					</motion.form>
@@ -436,8 +542,9 @@ export function AuthPage() {
 						{isSignIn ? "Don't have an account? " : "Already have an account? "}
 						<button
 							type="button"
+							disabled={isSubmitting}
 							onClick={() => switchMode(isSignIn ? "signup" : "signin")}
-							className="underline underline-offset-4 hover:text-primary"
+							className="underline underline-offset-4 hover:text-primary disabled:pointer-events-none disabled:opacity-60"
 						>
 							{isSignIn ? "Sign up" : "Sign in"}
 						</button>

@@ -16,6 +16,7 @@ import {
 	IconSearch,
 	IconTrash,
 	IconTruck,
+	IconTruckDelivery,
 	IconX,
 } from "@tabler/icons-react";
 import {
@@ -38,8 +39,13 @@ import {
 	usePurchaseOrders,
 	orderTotal,
 	isOverdue,
+	receivedQuantity,
+	outstandingQuantity,
+	PO_STAGES,
 } from "@/lib/purchase-orders-store";
 import { AddPurchaseOrderDialog } from "@/components/inventory/add-purchase-order-dialog";
+import { AddBatchDialog } from "@/components/inventory/add-batch-dialog";
+import { AddMedicationBatchDialog } from "@/components/inventory/add-medication-batch-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -72,6 +78,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
 	DetailField,
 	DetailSection,
@@ -94,6 +101,17 @@ const features = tableFeatures({
 });
 
 const columnHelper = createColumnHelper();
+
+// Orders split by what was bought: medication on one tab, every optical
+// product on the other. `category` is the only field that distinguishes
+// them, and "Medication" is the one value the Medication stock page ever
+// raises an order under.
+const isMedicationOrder = (order) => order.category === "Medication";
+
+const TABS = [
+	{ value: "items", label: "Items", match: (o) => !isMedicationOrder(o) },
+	{ value: "medication", label: "Medication", match: isMedicationOrder },
+];
 
 const getStatusIcon = (status) => {
 	switch (status) {
@@ -201,6 +219,16 @@ function PurchaseOrderViewerDialog({ order, open, onOpenChange }) {
 				<DetailField label="Category" value={order.category || "—"} />
 				<DetailField label="Destination" value={order.storageLocation || "Not assigned"} />
 				<DetailField label="Quantity" value={`${order.quantity ?? 0} ${order.unit || "units"}`} />
+				<DetailField
+					label="Received"
+					value={
+						receivedQuantity(order)
+							? `${receivedQuantity(order)} of ${order.quantity ?? 0}${
+									outstandingQuantity(order) ? ` — ${outstandingQuantity(order)} outstanding` : ""
+								}`
+							: "Nothing received yet"
+					}
+				/>
 				<DetailField label="Sold" value={soldLabel(order)} />
 			</DetailSection>
 
@@ -220,7 +248,7 @@ function PurchaseOrderViewerDialog({ order, open, onOpenChange }) {
 	);
 }
 
-function buildColumns({ onView, onEdit, onUpdateStatus, onDelete }) {
+function buildColumns({ onView, onEdit, onUpdateStatus, onReceive, onDelete }) {
 	return columnHelper.columns([
 		columnHelper.display({
 			id: "select",
@@ -287,13 +315,24 @@ function buildColumns({ onView, onEdit, onUpdateStatus, onDelete }) {
 		columnHelper.display({
 			id: "quantity",
 			header: "Quantity",
-			cell: ({ row }) => (
-				<div className="flex items-center gap-1 text-sm whitespace-nowrap">
-					<IconBox className="size-3.5 shrink-0 text-muted-foreground" />
-					<span>{row.original.quantity ?? 0}</span>
-					<span className="text-[11px] text-muted-foreground">{row.original.unit}</span>
-				</div>
-			),
+			cell: ({ row }) => {
+				const order = row.original;
+				const received = receivedQuantity(order);
+				return (
+					<div className="flex flex-col gap-0.5">
+						<div className="flex items-center gap-1 text-sm whitespace-nowrap">
+							<IconBox className="size-3.5 shrink-0 text-muted-foreground" />
+							<span>{order.quantity ?? 0}</span>
+							<span className="text-[11px] text-muted-foreground">{order.unit}</span>
+						</div>
+						{received > 0 && (
+							<span className="text-[10px] text-muted-foreground tabular-nums">
+								{received} received
+							</span>
+						)}
+					</div>
+				);
+			},
 		}),
 		columnHelper.display({
 			id: "total",
@@ -373,9 +412,13 @@ function buildColumns({ onView, onEdit, onUpdateStatus, onDelete }) {
 										Mark ordered
 									</DropdownMenuItem>
 								)}
+								{/* Receiving logs the batch that arrived — that batch is
+								    what actually moves stock, so there's no way to mark
+								    an order received without the stock existing. */}
 								{order.status !== "Received" && order.status !== "Cancelled" && (
-									<DropdownMenuItem onClick={() => onUpdateStatus(order.id, "Received")}>
-										Mark received
+									<DropdownMenuItem onClick={() => onReceive(order)}>
+										<IconTruckDelivery className="size-3.5" />
+										Receive delivery
 									</DropdownMenuItem>
 								)}
 								{order.status !== "Cancelled" && order.status !== "Received" && (
@@ -398,7 +441,8 @@ function buildColumns({ onView, onEdit, onUpdateStatus, onDelete }) {
 }
 
 export function PurchaseOrdersTable() {
-	const { orders, loading, updateOrder, removeOrder } = usePurchaseOrders();
+	const { orders, loading, updateOrder, removeOrder, receiveOrder } = usePurchaseOrders();
+	const [tab, setTab] = React.useState("items");
 	const [statusFilter, setStatusFilter] = React.useState("all");
 	const [search, setSearch] = React.useState("");
 	const [rowSelection, setRowSelection] = React.useState({});
@@ -410,6 +454,12 @@ export function PurchaseOrdersTable() {
 	const [viewOpen, setViewOpen] = React.useState(false);
 	const [editingOrder, setEditingOrder] = React.useState(null);
 	const [editOpen, setEditOpen] = React.useState(false);
+	// The order currently being received, plus which batch dialog is open
+	// for it — medication orders log a medication batch, everything else
+	// logs an inventory batch.
+	const [receivingOrder, setReceivingOrder] = React.useState(null);
+	const [receiveItemOpen, setReceiveItemOpen] = React.useState(false);
+	const [receiveMedOpen, setReceiveMedOpen] = React.useState(false);
 
 	const handleDelete = React.useCallback(
 		async (id) => {
@@ -435,6 +485,41 @@ export function PurchaseOrdersTable() {
 		[updateOrder]
 	);
 
+	// Opens the batch dialog for whatever this order is, pre-filled from it.
+	// Stock only moves when that batch is saved — see handleReceived.
+	const handleReceive = React.useCallback((order) => {
+		setReceivingOrder(order);
+		if (isMedicationOrder(order)) {
+			setReceiveMedOpen(true);
+		} else {
+			setReceiveItemOpen(true);
+		}
+	}, []);
+
+	// The batch is already saved by the time this runs, so the stock exists.
+	// All that's left is booking the delivery against the order.
+	const handleReceived = React.useCallback(
+		async ({ batchId, quantity }) => {
+			if (!receivingOrder) return;
+			const { didSucceed } = await receiveOrder(receivingOrder.id, { batchId, quantity });
+			if (didSucceed) {
+				const stillOwed = Math.max(
+					0,
+					outstandingQuantity(receivingOrder) - (Number(quantity) || 0)
+				);
+				toast.success(
+					stillOwed > 0
+						? `Logged ${quantity} against ${receivingOrder.orderNumber} — ${stillOwed} still outstanding`
+						: `${receivingOrder.orderNumber} fully received`
+				);
+			} else {
+				toast.error("Stock was logged, but the order wasn't updated — try receiving again.");
+			}
+			setReceivingOrder(null);
+		},
+		[receivingOrder, receiveOrder]
+	);
+
 	const columns = React.useMemo(
 		() =>
 			buildColumns({
@@ -447,16 +532,41 @@ export function PurchaseOrdersTable() {
 					setEditOpen(true);
 				},
 				onUpdateStatus: handleUpdateStatus,
+				onReceive: handleReceive,
 				onDelete: handleDelete,
 			}),
-		[handleUpdateStatus, handleDelete]
+		[handleUpdateStatus, handleReceive, handleDelete]
+	);
+
+	// Any filter change can shrink the result set below the current page.
+	const setFilter = React.useCallback((apply) => {
+		apply();
+		setPagination((p) => ({ ...p, pageIndex: 0 }));
+	}, []);
+
+	// The tab narrows first, so the status counts below describe only the
+	// orders on the tab you're actually looking at.
+	const tabOrders = React.useMemo(() => {
+		const active = TABS.find((t) => t.value === tab) ?? TABS[0];
+		return orders.filter(active.match);
+	}, [orders, tab]);
+
+	const tabCounts = React.useMemo(
+		() =>
+			Object.fromEntries(
+				TABS.map((t) => [t.value, orders.filter(t.match).length])
+			),
+		[orders]
 	);
 
 	const filtered = React.useMemo(() => {
 		const needle = search.trim().toLowerCase();
-		return orders.filter((o) => {
-			if (statusFilter === "overdue" ? !isOverdue(o) : statusFilter !== "all" && o.status !== statusFilter)
+		return tabOrders.filter((o) => {
+			if (statusFilter === "overdue") {
+				if (!isOverdue(o)) return false;
+			} else if (statusFilter !== "all" && o.status !== statusFilter) {
 				return false;
+			}
 			if (needle) {
 				const haystack = [o.orderNumber, o.supplier, o.itemDescription, o.category]
 					.filter(Boolean)
@@ -466,7 +576,7 @@ export function PurchaseOrdersTable() {
 			}
 			return true;
 		});
-	}, [orders, statusFilter, search]);
+	}, [tabOrders, statusFilter, search]);
 
 	const table = useTable({
 		features,
@@ -484,6 +594,24 @@ export function PurchaseOrdersTable() {
 
 	return (
 		<div className="flex w-full flex-col gap-4">
+			{/* Items vs Medication — everything below (search, status filter,
+			    counts, pagination) applies within the selected tab. */}
+			<Tabs
+				value={tab}
+				onValueChange={(value) => setFilter(() => setTab(value))}
+			>
+				<TabsList>
+					{TABS.map((t) => (
+						<TabsTrigger key={t.value} value={t.value} className="gap-1.5">
+							{t.label}
+							<span className="rounded bg-muted-foreground/15 px-1.5 py-0.5 text-xs tabular-nums">
+								{tabCounts[t.value] ?? 0}
+							</span>
+						</TabsTrigger>
+					))}
+				</TabsList>
+			</Tabs>
+
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="flex flex-wrap items-center gap-2">
 					<InputGroup className="w-full sm:w-64">
@@ -493,32 +621,42 @@ export function PurchaseOrdersTable() {
 						<InputGroupInput
 							placeholder="Search order, supplier, item…"
 							value={search}
-							onChange={(e) => setSearch(e.target.value)}
+							onChange={(e) => setFilter(() => setSearch(e.target.value))}
 							aria-label="Search purchase orders"
 						/>
 						{search && (
 							<InputGroupAddon align="inline-end">
-								<InputGroupButton type="button" size="icon-xs" onClick={() => setSearch("")}>
+								<InputGroupButton
+									type="button"
+									size="icon-xs"
+									onClick={() => setFilter(() => setSearch(""))}
+								>
 									<IconX className="size-3.5" />
 									<span className="sr-only">Clear search</span>
 								</InputGroupButton>
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<Select value={statusFilter} onValueChange={setStatusFilter}>
+					<Select
+						value={statusFilter}
+						onValueChange={(value) => setFilter(() => setStatusFilter(value))}
+					>
 						<SelectTrigger className="w-fit" size="sm">
 							<SelectValue placeholder="Filter by status" />
 						</SelectTrigger>
 						<SelectContent>
 							<SelectItem value="all">All orders</SelectItem>
-							<SelectItem value="Draft">Draft</SelectItem>
-							<SelectItem value="Ordered">Ordered</SelectItem>
-							<SelectItem value="Partially received">Partially received</SelectItem>
-							<SelectItem value="Received">Received</SelectItem>
-							<SelectItem value="Cancelled">Cancelled</SelectItem>
+							{PO_STAGES.map((stage) => (
+								<SelectItem key={stage} value={stage}>
+									{stage}
+								</SelectItem>
+							))}
 							<SelectItem value="overdue">Overdue</SelectItem>
 						</SelectContent>
 					</Select>
+					<span className="text-sm text-muted-foreground">
+						{filtered.length} of {tabOrders.length} order{tabOrders.length === 1 ? "" : "s"}
+					</span>
 				</div>
 				<AddPurchaseOrderDialog />
 			</div>
@@ -553,7 +691,11 @@ export function PurchaseOrdersTable() {
 									<TableCell colSpan={columns.length} className="h-24 text-center text-sm text-muted-foreground">
 										{loading
 											? "Loading purchase orders…"
-											: "No purchase orders yet — create one to get started."}
+											: tabOrders.length
+												? "No orders match these filters."
+												: tab === "medication"
+													? "No medication orders yet — mark a drug purchased from Medication."
+													: "No item orders yet — mark a product purchased from Items."}
 									</TableCell>
 								</TableRow>
 							)}
@@ -648,6 +790,51 @@ export function PurchaseOrdersTable() {
 				trigger={null}
 				open={editOpen}
 				onOpenChange={setEditOpen}
+			/>
+
+			{/* Receiving a delivery. The order can't supply everything a batch
+			    needs — colour/coating for items, form/dosage/expiry for
+			    medication — so this opens the real batch dialog pre-filled
+			    rather than silently inventing stock from the order alone.
+			    Keyed by order id so switching orders remounts the form. */}
+			<AddBatchDialog
+				key={`recv-item-${receivingOrder?.id || "none"}`}
+				trigger={null}
+				open={receiveItemOpen}
+				onOpenChange={setReceiveItemOpen}
+				onSuccess={handleReceived}
+				prefill={
+					receivingOrder
+						? {
+								modelName: receivingOrder.itemDescription || "",
+								quantity: String(outstandingQuantity(receivingOrder) || ""),
+								unit: receivingOrder.unit || "",
+								supplier: receivingOrder.supplier || "",
+								buyingPrice: String(receivingOrder.unitCost ?? ""),
+								storageLocationId: receivingOrder.storageLocationId || "",
+								status: "Received",
+							}
+						: null
+				}
+			/>
+			<AddMedicationBatchDialog
+				key={`recv-med-${receivingOrder?.id || "none"}`}
+				trigger={null}
+				open={receiveMedOpen}
+				onOpenChange={setReceiveMedOpen}
+				onSuccess={handleReceived}
+				prefill={
+					receivingOrder
+						? {
+								drugName: receivingOrder.itemDescription || "",
+								quantity: outstandingQuantity(receivingOrder) || "",
+								unit: receivingOrder.unit || "",
+								supplier: receivingOrder.supplier || "",
+								costPrice: receivingOrder.unitCost ?? "",
+								storageLocationId: receivingOrder.storageLocationId || "",
+							}
+						: null
+				}
 			/>
 		</div>
 	);

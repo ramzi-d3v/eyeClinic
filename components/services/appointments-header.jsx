@@ -4,7 +4,7 @@ import * as React from "react";
 import { CalendarCheck, Clock, CheckCircle2, UserX } from "lucide-react";
 
 import { useServices } from "@/lib/services-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -21,7 +21,7 @@ export function AppointmentsHeader() {
 	}, [appointments]);
 
 	return (
-		<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+		<StatCardDeck>
 			<StatCard
 				icon={CalendarCheck}
 				iconColor="#2F6FE0"
@@ -73,6 +73,6 @@ export function AppointmentsHeader() {
 				trendData={[0, 1, 0, 1, 0, 1, 0, stats.noShows.length || 0]}
 				footerStats={[]}
 			/>
-		</div>
+		</StatCardDeck>
 	);
 }

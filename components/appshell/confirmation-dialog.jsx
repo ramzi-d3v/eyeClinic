@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { LoaderCircleIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -21,6 +22,7 @@ export function ConfirmationDialog({
 	confirmText = "Yes",
 	cancelText = "No",
 	variant = "default",
+	confirmLoading = false,
 }) {
 	const handleConfirm = () => {
 		onConfirm?.();
@@ -28,6 +30,7 @@ export function ConfirmationDialog({
 	};
 
 	const handleCancel = () => {
+		if (confirmLoading) return;
 		onCancel?.();
 		onOpenChange?.(false);
 	};
@@ -40,10 +43,16 @@ export function ConfirmationDialog({
 					{description && <DialogDescription>{description}</DialogDescription>}
 				</DialogHeader>
 				<DialogFooter className="mt-8 flex gap-2 sm:justify-end">
-					<Button onClick={handleCancel} variant="outline">
+					<Button onClick={handleCancel} variant="outline" disabled={confirmLoading}>
 						{cancelText}
 					</Button>
-					<Button onClick={handleConfirm} variant={variant}>
+					<Button
+						className="gap-1.5"
+						onClick={handleConfirm}
+						variant={variant}
+						disabled={confirmLoading}
+					>
+						{confirmLoading && <LoaderCircleIcon className="size-4 animate-spin" />}
 						{confirmText}
 					</Button>
 				</DialogFooter>

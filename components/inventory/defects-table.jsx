@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+	IconAdjustmentsHorizontal,
 	IconAlertTriangle,
 	IconBarcode,
 	IconBuildingStore,
@@ -12,7 +13,9 @@ import {
 	IconCircleCheck,
 	IconClock,
 	IconDotsVertical,
+	IconDownload,
 	IconEye,
+	IconFilter,
 	IconSearch,
 	IconTrash,
 	IconX,
@@ -33,7 +36,7 @@ import {
 } from "@tanstack/react-table";
 import { toast } from "sonner";
 
-import { useDefects } from "@/lib/defects-store";
+import { DEFECT_STAGES, useDefects } from "@/lib/defects-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -44,12 +47,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupButton,
-	InputGroupInput,
-} from "@/components/ui/input-group";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
 	Select,
@@ -136,7 +134,7 @@ function DefectViewerDialog({ defect, open, onOpenChange }) {
 		<DetailSheet
 			open={open}
 			onOpenChange={onOpenChange}
-			subtitle={defect.itemSku ? `SKU ${defect.itemSku}` : "Defect report"}
+			subtitle={defect.batchNumber ? `Batch ${defect.batchNumber}` : "Defect report"}
 			title={defect.itemModel}
 			tags={[
 				<DetailTag key="status" tone={statusTone}>
@@ -208,9 +206,6 @@ function buildColumns({ onView, onUpdateStatus, onDelete }) {
 					<IconBarcode className="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
 					<span className="flex flex-col items-start">
 						<span className="truncate">{row.original.itemModel}</span>
-						{row.original.itemSku && (
-							<span className="text-xs font-normal text-muted-foreground">{row.original.itemSku}</span>
-						)}
 					</span>
 				</Button>
 			),
@@ -299,10 +294,12 @@ function buildColumns({ onView, onUpdateStatus, onDelete }) {
 	]);
 }
 
+const DEFAULT_FILTERS = { search: "", category: "all", status: "all" };
+
 export function DefectsTable() {
 	const { defects, loading, updateDefect, removeDefect } = useDefects();
-	const [statusFilter, setStatusFilter] = React.useState("all");
-	const [search, setSearch] = React.useState("");
+	const [filters, setFilters] = React.useState(DEFAULT_FILTERS);
+	const [showAdvanced, setShowAdvanced] = React.useState(false);
 	const [rowSelection, setRowSelection] = React.useState({});
 	const [columnVisibility, setColumnVisibility] = React.useState({});
 	const [columnFilters, setColumnFilters] = React.useState([]);
@@ -310,6 +307,11 @@ export function DefectsTable() {
 	const [pagination, setPagination] = React.useState({ pageIndex: 0, pageSize: 10 });
 	const [viewingDefect, setViewingDefect] = React.useState(null);
 	const [viewOpen, setViewOpen] = React.useState(false);
+
+	const setFilter = React.useCallback((key, value) => {
+		setFilters((f) => ({ ...f, [key]: value }));
+		setPagination((p) => ({ ...p, pageIndex: 0 }));
+	}, []);
 
 	const handleDelete = React.useCallback(
 		async (id) => {
@@ -348,20 +350,78 @@ export function DefectsTable() {
 		[handleUpdateStatus, handleDelete]
 	);
 
-	const filtered = React.useMemo(() => {
-		const needle = search.trim().toLowerCase();
+	// The real categories reported against, not a fixed guess.
+	const categoryOptions = React.useMemo(
+		() => [...new Set(defects.map((d) => d.category).filter(Boolean))].sort(),
+		[defects]
+	);
+
+	// Everything except status — the status pills show how many rows each one
+	// *would* return, so their counts have to be computed against a set the
+	// status filter hasn't already narrowed.
+	const baseFiltered = React.useMemo(() => {
+		const needle = filters.search.trim().toLowerCase();
 		return defects.filter((d) => {
-			if (statusFilter !== "all" && d.status !== statusFilter) return false;
 			if (needle) {
-				const haystack = [d.itemModel, d.itemSku, d.brand, d.batchNumber, d.reason]
+				const haystack = [d.itemModel, d.brand, d.batchNumber, d.reason]
 					.filter(Boolean)
 					.join(" ")
 					.toLowerCase();
 				if (!haystack.includes(needle)) return false;
 			}
+			if (filters.category !== "all" && d.category !== filters.category) return false;
 			return true;
 		});
-	}, [defects, statusFilter, search]);
+	}, [defects, filters]);
+
+	const statusCounts = React.useMemo(() => {
+		const counts = { all: baseFiltered.length, Open: 0, Reviewed: 0, Resolved: 0 };
+		for (const d of baseFiltered) counts[d.status] = (counts[d.status] || 0) + 1;
+		return counts;
+	}, [baseFiltered]);
+
+	const filtered = React.useMemo(
+		() => (filters.status === "all" ? baseFiltered : baseFiltered.filter((d) => d.status === filters.status)),
+		[baseFiltered, filters.status]
+	);
+
+	// One chip per applied filter, individually dismissable — status is left
+	// out since the pills already show that inline.
+	const activeChips = React.useMemo(() => {
+		const chips = [];
+		if (filters.search)
+			chips.push({ key: "search", label: `"${filters.search}"`, reset: "", icon: IconSearch });
+		if (filters.category !== "all")
+			chips.push({ key: "category", label: filters.category, reset: "all", icon: IconFilter });
+		return chips;
+	}, [filters]);
+
+	// Exports exactly what's on screen — every active filter applies.
+	const handleExport = React.useCallback(() => {
+		const headers = ["Item", "Brand", "Category", "Batch", "Quantity", "Status", "Reported", "Reason"];
+		const rows = filtered.map((d) => [
+			d.itemModel,
+			d.brand ?? "",
+			d.category ?? "",
+			d.batchNumber ?? "",
+			d.quantity ?? 0,
+			d.status,
+			formatDate(d.reportedAt),
+			d.reason ?? "",
+		]);
+		const escape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+		const csv = [headers, ...rows].map((r) => r.map(escape).join(",")).join("\n");
+
+		const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+		const url = URL.createObjectURL(blob);
+		const link = document.createElement("a");
+		link.href = url;
+		link.download = `defects-${new Date().toISOString().slice(0, 10)}.csv`;
+		link.click();
+		URL.revokeObjectURL(url);
+
+		toast.success(`Exported ${rows.length} report${rows.length === 1 ? "" : "s"}`);
+	}, [filtered]);
 
 	const table = useTable({
 		features,
@@ -379,37 +439,141 @@ export function DefectsTable() {
 
 	return (
 		<div className="flex w-full flex-col gap-4">
-			<div className="flex flex-wrap items-center gap-2">
-				<InputGroup className="w-full sm:w-64">
-					<InputGroupAddon align="inline-start">
-						<IconSearch className="size-4 text-muted-foreground" />
-					</InputGroupAddon>
-					<InputGroupInput
-						placeholder="Search item, batch, reason…"
-						value={search}
-						onChange={(e) => setSearch(e.target.value)}
-						aria-label="Search defects"
-					/>
-					{search && (
-						<InputGroupAddon align="inline-end">
-							<InputGroupButton type="button" size="icon-xs" onClick={() => setSearch("")}>
-								<IconX className="size-3.5" />
-								<span className="sr-only">Clear search</span>
-							</InputGroupButton>
-						</InputGroupAddon>
+			<div className="flex flex-col gap-3">
+				<div className="flex flex-wrap items-center gap-2">
+					{/* Counts come from everything-except-status, so each pill shows
+					    how many rows clicking it would actually return. */}
+					<button
+						type="button"
+						onClick={() => setFilter("status", "all")}
+						className={cn(
+							"flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors",
+							filters.status === "all"
+								? "border-foreground/20 bg-muted text-foreground"
+								: "text-muted-foreground hover:bg-muted/50"
+						)}
+					>
+						All
+						<span className="rounded bg-muted-foreground/15 px-1.5 py-0.5 text-xs tabular-nums">
+							{statusCounts.all}
+						</span>
+					</button>
+					{DEFECT_STAGES.map((stage) => (
+						<button
+							key={stage}
+							type="button"
+							onClick={() => setFilter("status", stage)}
+							className={cn(
+								"flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors",
+								filters.status === stage
+									? "border-foreground/20 bg-muted text-foreground"
+									: "text-muted-foreground hover:bg-muted/50"
+							)}
+						>
+							{stage}
+							<span className="rounded bg-muted-foreground/15 px-1.5 py-0.5 text-xs tabular-nums">
+								{statusCounts[stage]}
+							</span>
+						</button>
+					))}
+
+					<div className="ml-auto flex items-center gap-2">
+						<Button
+							variant="outline"
+							size="sm"
+							className="h-9"
+							onClick={handleExport}
+							disabled={filtered.length === 0}
+						>
+							<IconDownload className="size-3.5" />
+							Export
+						</Button>
+						<Button
+							variant={showAdvanced ? "secondary" : "outline"}
+							size="sm"
+							className="h-9"
+							onClick={() => setShowAdvanced((v) => !v)}
+						>
+							<IconAdjustmentsHorizontal className="size-3.5" />
+							Filter
+						</Button>
+					</div>
+				</div>
+
+				{showAdvanced && (
+					<div className="flex flex-wrap items-end gap-4 rounded-lg border bg-muted/20 p-3">
+						<div className="flex flex-col gap-1.5">
+							<Label className="text-xs text-muted-foreground">Search</Label>
+							<div className="relative">
+								<IconSearch className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+								<Input
+									placeholder="Item, batch, reason…"
+									className="h-8 w-56 pl-8"
+									value={filters.search}
+									onChange={(e) => setFilter("search", e.target.value)}
+									aria-label="Search defects"
+								/>
+							</div>
+						</div>
+
+						<div className="flex flex-col gap-1.5">
+							<Label className="text-xs text-muted-foreground">Category</Label>
+							<Select value={filters.category} onValueChange={(v) => setFilter("category", v)}>
+								<SelectTrigger className="h-8 w-40" aria-label="Category">
+									<SelectValue placeholder="Category" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All categories</SelectItem>
+									{categoryOptions.map((c) => (
+										<SelectItem key={c} value={c}>
+											{c}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+					</div>
+				)}
+
+				<div className="flex flex-wrap items-center gap-2">
+					<span className="text-sm text-muted-foreground">
+						{filtered.length} of {defects.length} report{defects.length === 1 ? "" : "s"}
+					</span>
+					{activeChips.map((chip) => {
+						const ChipIcon = chip.icon;
+						return (
+							<Badge
+								key={chip.key}
+								variant="secondary"
+								className="h-6 gap-1 bg-background/80 pr-1 pl-2 backdrop-blur-sm"
+							>
+								{ChipIcon && <ChipIcon className="size-3" />}
+								{chip.label}
+								<button
+									type="button"
+									className="rounded-full p-0.5 hover:bg-foreground/10 hover:text-destructive"
+									onClick={() => setFilter(chip.key, chip.reset)}
+								>
+									<IconX className="size-3" />
+									<span className="sr-only">Remove filter</span>
+								</button>
+							</Badge>
+						);
+					})}
+					{activeChips.length > 0 && (
+						<Button
+							variant="ghost"
+							size="sm"
+							className="h-6 px-2 text-xs"
+							onClick={() => {
+								setFilters(DEFAULT_FILTERS);
+								setPagination((p) => ({ ...p, pageIndex: 0 }));
+							}}
+						>
+							Clear all
+						</Button>
 					)}
-				</InputGroup>
-				<Select value={statusFilter} onValueChange={setStatusFilter}>
-					<SelectTrigger className="w-fit" size="sm">
-						<SelectValue placeholder="Filter by status" />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="all">All reports</SelectItem>
-						<SelectItem value="Open">Open</SelectItem>
-						<SelectItem value="Reviewed">Reviewed</SelectItem>
-						<SelectItem value="Resolved">Resolved</SelectItem>
-					</SelectContent>
-				</Select>
+				</div>
 			</div>
 
 			<div className="overflow-x-auto rounded-lg border border-border/50 bg-background/40 backdrop-blur-sm">

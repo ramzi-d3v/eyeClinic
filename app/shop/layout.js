@@ -5,6 +5,7 @@ import { MedicationBatchesProvider } from "@/lib/medication-batches-store";
 import { RailLinksProvider } from "@/lib/inputLib";
 import { DefectsProvider } from "@/lib/defects-store";
 import { PurchaseOrdersProvider } from "@/lib/purchase-orders-store";
+import { SalesProvider } from "@/lib/sales-store";
 
 // Every store the Shop dashboard needs, scoped here instead of the root
 // layout so pages outside /shop don't mount stores they never touch.
@@ -16,7 +17,9 @@ export default function ShopLayout({ children }) {
 					<MedicationBatchesProvider>
 						<RailLinksProvider>
 							<DefectsProvider>
-								<PurchaseOrdersProvider>{children}</PurchaseOrdersProvider>
+								<PurchaseOrdersProvider>
+									<SalesProvider>{children}</SalesProvider>
+								</PurchaseOrdersProvider>
 							</DefectsProvider>
 						</RailLinksProvider>
 					</MedicationBatchesProvider>

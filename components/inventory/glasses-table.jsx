@@ -58,9 +58,11 @@ import {
 } from "@tanstack/react-table";
 import { toast } from "sonner";
 
-import { useInventory, getStockStatus, formatSpecs } from "@/lib/inventory-store";
+import { useInventory, getStockStatus } from "@/lib/inventory-store";
+import { useInputs } from "@/lib/inputLib";
 import { useDefects } from "@/lib/defects-store";
 import { usePurchaseOrders } from "@/lib/purchase-orders-store";
+import { useSales } from "@/lib/sales-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -98,10 +100,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import {
-	DetailEmpty,
 	DetailField,
-	DetailList,
-	DetailListRow,
 	DetailSection,
 	DetailSheet,
 	DetailStatCard,
@@ -148,7 +147,12 @@ const DATE_RANGE_OPTIONS = [
 
 const DEFAULT_FILTERS = {
 	search: "",
+	// `category` here is the fixed item Type (Sunglasses/Frame/Spectacles —
+	// see the "Type" filter below); `productCategory` is the real,
+	// admin-managed category from Input Manager. Keeping them as separate
+	// filter keys is what keeps the two from being read as the same thing.
 	category: "all",
+	productCategory: "all",
 	status: "all",
 	brand: "all",
 	batch: "all",
@@ -215,7 +219,7 @@ const formatDate = (value) => {
 
 // Same batch, same category, same everything (material, color, mm, coating,
 // supplier, pricing) — it's the same product restocked, not a new one. Group
-// key deliberately excludes id/sku/stock/sold/notes so repeat entries land
+// key deliberately excludes id/stock/sold/notes so repeat entries land
 // in one row with their units summed instead of listing a row per add.
 function groupKey(item) {
 	return [
@@ -247,13 +251,11 @@ function groupItems(items) {
 				...item,
 				id: key,
 				memberIds: [item.id],
-				skus: [item.sku],
 				stock: Number(item.stock) || 0,
 				sold: Number(item.sold) || 0,
 			});
 		} else {
 			existing.memberIds.push(item.id);
-			existing.skus.push(item.sku);
 			existing.stock += Number(item.stock) || 0;
 			existing.sold += Number(item.sold) || 0;
 		}
@@ -345,11 +347,7 @@ function GlassViewerDialog({ item, open, onOpenChange }) {
 		<DetailSheet
 			open={open}
 			onOpenChange={onOpenChange}
-			subtitle={
-				entryCount > 1
-					? `${entryCount} entries · e.g. ${item.skus[0]}`
-					: `SKU ${item.skus?.[0] || "N/A"}`
-			}
+			subtitle={entryCount > 1 ? `${entryCount} entries` : "Product"}
 			title={item.model}
 			tags={[
 				<DetailTag key="status" tone={statusTone}>
@@ -374,6 +372,7 @@ function GlassViewerDialog({ item, open, onOpenChange }) {
 			]}
 		>
 			<DetailSection title="Product">
+				<DetailField label="Category" value={item.productCategory || "Uncategorized"} />
 				<DetailField label="Brand" value={item.brand || "—"} />
 				<DetailField label="Supplier" value={item.supplier || "—"} />
 				<DetailField label="Stock" value={`${stock} units`} />
@@ -385,28 +384,6 @@ function GlassViewerDialog({ item, open, onOpenChange }) {
 			<DetailSection title="Pricing">
 				<DetailField label="Selling price" value={formatMoney(price, { decimals: 2 })} />
 				<DetailField label="Cost price" value={formatMoney(costPrice, { decimals: 2 })} />
-			</DetailSection>
-
-			<DetailSection title="Specifications">
-				<DetailField label="Measurements" value={formatSpecs(item)} />
-				<DetailField label="Coating" value={item.coating || "—"} />
-				<DetailField label="Frame material" value={item.frameMaterial || "—"} />
-				<DetailField label="Frame colour" value={item.frameColor || "—"} />
-				<DetailField label="Rim type" value={item.rimType || "—"} />
-				<DetailField label="Gender" value={item.gender || "—"} />
-				<DetailField label="Lens type" value={item.lensType || "—"} />
-			</DetailSection>
-
-			<DetailSection title={`SKUs (${entryCount})`}>
-				{item.skus?.length ? (
-					<DetailList>
-						{item.skus.map((sku, i) => (
-							<DetailListRow key={`${sku}-${i}`} title={sku} />
-						))}
-					</DetailList>
-				) : (
-					<DetailEmpty>No SKUs recorded for this product.</DetailEmpty>
-				)}
 			</DetailSection>
 
 			{item.notes && (
@@ -424,8 +401,9 @@ function GlassViewerDialog({ item, open, onOpenChange }) {
  * line total so the number rung up matches what leaves the shelf.
  */
 function MarkSoldDialog({ group, open, onOpenChange }) {
-	const { items, markSold } = useInventory();
+	const { items, batches, markSold, drawDownBatch } = useInventory();
 	const { markSoldUnits } = usePurchaseOrders();
+	const { addSale } = useSales();
 	const [qty, setQty] = React.useState(1);
 
 	if (!group) return null;
@@ -441,16 +419,49 @@ function MarkSoldDialog({ group, open, onOpenChange }) {
 	const safeQty = Math.max(1, Math.min(Number(qty) || 1, max));
 	const lineTotal = safeQty * (Number(group.price) || 0);
 
-	function handleSubmit(e) {
+	async function handleSubmit(e) {
 		e.preventDefault();
+
+		// Plan the spend first, then write — the batch draw-down below needs
+		// the total for the whole sale, not one write per entry.
+		const plan = [];
 		const sold = spendAcrossGroup(group, items, safeQty, (id, take) => {
-			markSold(id, take);
-			// Each underlying entry can trace back to a different purchase
-			// order, so the credit goes against whichever order that specific
-			// item was linked to, not the group as a whole.
-			const item = items.find((i) => i.id === id);
-			if (item?.purchaseOrderId) markSoldUnits(item.purchaseOrderId, take);
+			plan.push({ id, take });
 		});
+
+		await Promise.all(
+			plan.map(async ({ id, take }) => {
+				await markSold(id, take);
+				// Each underlying entry can trace back to a different purchase
+				// order, so the credit goes against whichever order that specific
+				// item was linked to, not the group as a whole.
+				const item = items.find((i) => i.id === id);
+				if (item?.purchaseOrderId) await markSoldUnits(item.purchaseOrderId, take);
+			})
+		);
+
+		// One write for the batch, carrying the sale total, so the batch
+		// record in Firestore shows how many units are actually left.
+		await drawDownBatch(group.batchId, { sold });
+
+		// The sale itself, logged as its own record for the Purchased page.
+		const batch = batches.find((b) => b.id === group.batchId);
+		await addSale({
+			itemName: group.model,
+			brand: group.brand || "",
+			// `category` here is the fixed Sunglasses/Frame/Spectacles type —
+			// it's what splits the Sales page into Items vs Medication.
+			// `productCategory` is the batch's real, dynamic category, kept
+			// as its own field so the two never collapse into one value.
+			category: group.category,
+			productCategory: group.productCategory || "",
+			quantity: sold,
+			unit: batch?.unit || "Pieces",
+			unitPrice: Number(group.price) || 0,
+			batchId: group.batchId || null,
+			batchNumber: batch?.batchNumber || "",
+		});
+
 		toast.success(`${sold} × ${group.model} marked sold`);
 		handleOpenChange(false);
 	}
@@ -459,7 +470,10 @@ function MarkSoldDialog({ group, open, onOpenChange }) {
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogContent className="sm:max-w-sm">
 				<DialogHeader>
-					<DialogTitle>Mark sold</DialogTitle>
+					<DialogTitle className="flex items-center gap-2">
+						<IconShoppingCart className="size-5 text-primary" />
+						Mark sold
+					</DialogTitle>
 					<DialogDescription>
 						Records the sale and removes these units from stock for {group.model}.
 					</DialogDescription>
@@ -529,7 +543,7 @@ function MarkSoldDialog({ group, open, onOpenChange }) {
  * status flag.
  */
 function ReportDefectDialog({ group, open, onOpenChange }) {
-	const { items, batches, markDefective } = useInventory();
+	const { items, batches, markDefective, drawDownBatch } = useInventory();
 	const { addDefect } = useDefects();
 	const [submitting, setSubmitting] = React.useState(false);
 	if (!group) return null;
@@ -545,13 +559,20 @@ function ReportDefectDialog({ group, open, onOpenChange }) {
 		// Members of a group all share one batchId (it's part of the group
 		// key), so one Firestore record covers the whole submission even
 		// though stock is drawn down across several underlying entries.
-		const logged = spendAcrossGroup(group, items, requested, (id, take) => markDefective(id, take));
+		const plan = [];
+		const logged = spendAcrossGroup(group, items, requested, (id, take) => {
+			plan.push({ id, take });
+		});
+		await Promise.all(plan.map(({ id, take }) => markDefective(id, take)));
+		// One write for the batch, carrying the defect total, so the batch
+		// record in Firestore shows how many units are actually left.
+		await drawDownBatch(group.batchId, { defective: logged });
+
 		const batch = batches.find((b) => b.id === group.batchId);
 
 		const { didSucceed } = await addDefect({
 			itemId: group.memberIds[0],
 			itemModel: group.model,
-			itemSku: group.skus?.[0] || "",
 			brand: group.brand,
 			category: group.category,
 			batchId: group.batchId || null,
@@ -576,7 +597,10 @@ function ReportDefectDialog({ group, open, onOpenChange }) {
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-sm">
 				<DialogHeader>
-					<DialogTitle>Report defect</DialogTitle>
+					<DialogTitle className="flex items-center gap-2">
+						<IconAlertTriangle className="size-5 text-primary" />
+						Report defect
+					</DialogTitle>
 					<DialogDescription>
 						Removes the faulty units from sellable stock for {group.model}.
 					</DialogDescription>
@@ -668,7 +692,7 @@ function buildColumns({ batches, items, onView, onSell, onDefect }) {
 						<span className="text-xs font-normal text-muted-foreground">
 							{row.original.memberIds.length > 1
 								? `${row.original.memberIds.length} entries`
-								: row.original.skus[0]}
+								: batchLabel(row.original.batchId)}
 						</span>
 					</span>
 				</Button>
@@ -680,7 +704,10 @@ function buildColumns({ batches, items, onView, onSell, onDefect }) {
 			cell: ({ row }) => <span className="text-muted-foreground">{row.original.brand}</span>,
 		}),
 		columnHelper.accessor("category", {
-			header: "Category",
+			// The fixed Sunglasses/Frame/Spectacles type, not the product's own
+			// category — see the separate "category" display column below for
+			// the real, admin-managed one (from Input Manager).
+			header: "Type",
 			cell: ({ row }) => (
 				<Badge variant="outline" className="px-1.5 text-muted-foreground">
 					{row.original.category}
@@ -688,11 +715,16 @@ function buildColumns({ batches, items, onView, onSell, onDefect }) {
 			),
 		}),
 		columnHelper.display({
-			id: "specs",
-			header: "Specs",
-			cell: ({ row }) => (
-				<span className="text-xs text-muted-foreground">{formatSpecs(row.original)}</span>
-			),
+			id: "productCategory",
+			header: "Category",
+			cell: ({ row }) =>
+				row.original.productCategory ? (
+					<Badge variant="secondary" className="px-1.5">
+						{row.original.productCategory}
+					</Badge>
+				) : (
+					<span className="text-muted-foreground">—</span>
+				),
 		}),
 		columnHelper.accessor("stock", {
 			header: () => <div className="w-full text-right">Stock</div>,
@@ -779,6 +811,7 @@ function buildColumns({ batches, items, onView, onSell, onDefect }) {
 
 export function GlassesTable({ categoryFilter } = {}) {
 	const { items: allItems, batches } = useInventory();
+	const { categories } = useInputs();
 	// A category page (Frame/Sunglasses/Spectacles) narrows to its own items
 	// before anything else runs, so grouping, brand options, and every filter
 	// below only ever see that category's rows.
@@ -844,9 +877,11 @@ export function GlassesTable({ categoryFilter } = {}) {
 		[grouped]
 	);
 
-	// The real categories in this exact table, not a fixed guess — so a
-	// Frame-only page never offers a "Lens" pill that would just show zero
-	// results.
+	// The item Types actually present in this exact table, not a fixed
+	// guess — so a Frame-only page never offers a "Lens" pill that would
+	// just show zero results. (The real, dynamic Category filter below
+	// pulls from useInputs().categories instead, since that one should
+	// offer every category the business has, not just ones already used.)
 	const categoryOptions = React.useMemo(
 		() => [...new Set(grouped.map((g) => g.category).filter(Boolean))].sort(),
 		[grouped]
@@ -866,13 +901,14 @@ export function GlassesTable({ categoryFilter } = {}) {
 
 		return grouped.filter((g) => {
 			if (needle) {
-				const haystack = [g.model, g.brand, g.category, g.supplier, ...(g.skus || [])]
+				const haystack = [g.model, g.brand, g.category, g.productCategory, g.supplier]
 					.filter(Boolean)
 					.join(" ")
 					.toLowerCase();
 				if (!haystack.includes(needle)) return false;
 			}
 			if (filters.category !== "all" && g.category !== filters.category) return false;
+			if (filters.productCategory !== "all" && g.productCategory !== filters.productCategory) return false;
 			if (filters.brand !== "all" && g.brand !== filters.brand) return false;
 			if (filters.batch !== "all" && (g.batchId || "none") !== filters.batch) return false;
 
@@ -919,6 +955,13 @@ export function GlassesTable({ categoryFilter } = {}) {
 			chips.push({ key: "search", label: `"${filters.search}"`, reset: "", icon: IconSearch });
 		if (filters.category !== "all")
 			chips.push({ key: "category", label: filters.category, reset: "all", icon: IconFilter });
+		if (filters.productCategory !== "all")
+			chips.push({
+				key: "productCategory",
+				label: filters.productCategory,
+				reset: "all",
+				icon: IconFilter,
+			});
 		if (filters.brand !== "all")
 			chips.push({ key: "brand", label: filters.brand, reset: "all", icon: IconBuildingStore });
 		if (filters.batch !== "all") {
@@ -982,11 +1025,10 @@ export function GlassesTable({ categoryFilter } = {}) {
 	// catalog.
 	const handleExport = React.useCallback(() => {
 		const headers = [
-			"SKU",
 			"Model",
 			"Brand",
+			"Type",
 			"Category",
-			"Specs",
 			"Stock",
 			"Reorder level",
 			"Cost price",
@@ -1001,11 +1043,10 @@ export function GlassesTable({ categoryFilter } = {}) {
 			batchId ? batches.find((b) => b.id === batchId)?.batchNumber || "" : "";
 
 		const rows = filtered.map((g) => [
-			(g.skus || []).join(" / "),
 			g.model,
 			g.brand,
 			g.category,
-			formatSpecs(g),
+			g.productCategory ?? "",
 			g.stock ?? 0,
 			g.reorderLevel ?? 0,
 			g.costPrice ?? "",
@@ -1137,7 +1178,7 @@ export function GlassesTable({ categoryFilter } = {}) {
 							<div className="relative">
 								<IconSearch className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 								<Input
-									placeholder="Model, brand, SKU…"
+									placeholder="Model, brand, batch…"
 									className="h-8 w-56 pl-8"
 									value={filters.search}
 									onChange={(e) => setFilter("search", e.target.value)}
@@ -1148,13 +1189,17 @@ export function GlassesTable({ categoryFilter } = {}) {
 
 						{!categoryFilter && (
 							<div className="flex flex-col gap-1.5">
-								<Label className="text-xs text-muted-foreground">Category</Label>
+								{/* The fixed Sunglasses/Frame/Spectacles type — which shop
+								    page this product belongs to. Only shown on the combined
+								    Items view; a single-type page has already locked this via
+								    categoryFilter. */}
+								<Label className="text-xs text-muted-foreground">Type</Label>
 								<Select value={filters.category} onValueChange={(v) => setFilter("category", v)}>
-									<SelectTrigger className="h-8 w-40" aria-label="Category">
-										<SelectValue placeholder="Category" />
+									<SelectTrigger className="h-8 w-40" aria-label="Type">
+										<SelectValue placeholder="Type" />
 									</SelectTrigger>
 									<SelectContent>
-										<SelectItem value="all">All categories</SelectItem>
+										<SelectItem value="all">All types</SelectItem>
 										{categoryOptions.map((c) => (
 											<SelectItem key={c} value={c}>
 												{c}
@@ -1164,6 +1209,29 @@ export function GlassesTable({ categoryFilter } = {}) {
 								</Select>
 							</div>
 						)}
+
+						<div className="flex flex-col gap-1.5">
+							{/* The real, admin-managed category from Input Manager —
+							    sourced from useInputs().categories, not derived from
+							    whatever's on the items already in this table. */}
+							<Label className="text-xs text-muted-foreground">Category</Label>
+							<Select
+								value={filters.productCategory}
+								onValueChange={(v) => setFilter("productCategory", v)}
+							>
+								<SelectTrigger className="h-8 w-40" aria-label="Category">
+									<SelectValue placeholder="Category" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All categories</SelectItem>
+									{categories?.map((c) => (
+										<SelectItem key={c} value={c}>
+											{c}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
 
 						<div className="flex flex-col gap-1.5">
 							<Label className="text-xs text-muted-foreground">Brand</Label>

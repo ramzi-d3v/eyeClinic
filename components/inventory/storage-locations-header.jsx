@@ -5,7 +5,7 @@ import { Warehouse, DoorOpen, PackageCheck, AlertTriangle } from "lucide-react";
 
 import { useStorageLocations } from "@/lib/storage-locations-store";
 import { useInventory } from "@/lib/inventory-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 
 function occupancyStage(batchCount) {
 	if (batchCount <= 0) return "Empty";
@@ -30,7 +30,7 @@ export function StorageLocationsHeader() {
 	}, [locations, batches]);
 
 	return (
-		<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+		<StatCardDeck>
 			<StatCard
 				icon={Warehouse}
 				iconColor="#2F6FE0"
@@ -82,6 +82,6 @@ export function StorageLocationsHeader() {
 				trendData={[0, 1, 0, 1, 1, 1, 0, stats.atCapacity || 0]}
 				footerStats={[]}
 			/>
-		</div>
+		</StatCardDeck>
 	);
 }

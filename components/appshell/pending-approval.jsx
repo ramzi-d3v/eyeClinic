@@ -23,7 +23,7 @@ export function PendingApproval() {
 			/>
             <Loader className="size-8 animate-spin text-primary" />
             <div className="flex flex-col gap-2">
-				<h1 className="font-heading text-2xl font-semibold">
+				<h1 className="font-heading text-2xl font-semibold title-gradient">
 					Account awaiting approval
 				</h1>
 				<p className="max-w-sm text-sm text-muted-foreground">

@@ -1,9 +1,12 @@
+"use client";
+
 import { AppSidebar } from "@/components/appshell/app-sidebar";
-import { overviewCatalogTree, catalogTags } from "@/components/appshell/shop-catalog-shared";
+import { overviewCatalogTree, useItemsCatalogTags } from "@/components/appshell/shop-catalog-shared";
 
 // The Overview dashboard's sidebar
 export function OverviewSidebar() {
+	const tags = useItemsCatalogTags();
 	return (
-		<AppSidebar nodes={overviewCatalogTree} tags={catalogTags} title="Overview" />
+		<AppSidebar nodes={overviewCatalogTree} tags={tags} title="Overview" />
 	);
 }

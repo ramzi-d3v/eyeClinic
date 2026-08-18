@@ -194,32 +194,54 @@ function DraggableRow({ row }) {
 }
 
 function AddAppointmentDialog() {
-	const { addAppointment } = useServices();
+	const { addAppointment, doctors = [] } = useServices();
 	const [open, setOpen] = React.useState(false);
+	const [isSubmitting, setIsSubmitting] = React.useState(false);
+	const [selectedDoctor, setSelectedDoctor] = React.useState(
+		doctors[0]?.name || "Dr. Alicia Ferrer"
+	);
 
-	function handleSubmit(e) {
+	React.useEffect(() => {
+		if (doctors.length > 0 && (!selectedDoctor || selectedDoctor === "Dr. Alicia Ferrer")) {
+			setSelectedDoctor(doctors[0].name);
+		}
+	}, [doctors]);
+
+	async function handleSubmit(e) {
 		e.preventDefault();
 		const form = new FormData(e.currentTarget);
 		const get = (k, fallback = "") => form.get(k) || fallback;
-		addAppointment({
-			patientName: get("patientName", "Walk-in patient"),
-			phone: get("phone"),
-			service: get("service", "Eye exam"),
-			optometrist: get("optometrist", "Unassigned"),
-			date: get("date", new Date().toISOString().slice(0, 10)),
-			time: get("time", "09:00"),
-			notes: get("notes"),
-		});
-		toast.success(`Appointment booked for ${get("patientName", "walk-in patient")}`);
-		setOpen(false);
-		e.currentTarget.reset();
+		
+		setIsSubmitting(true);
+		try {
+			const { didSucceed } = await addAppointment({
+				patientName: get("patientName", "Walk-in patient"),
+				phone: get("phone"),
+				service: get("service", "Eye exam"),
+				optometrist: selectedDoctor || get("optometrist", "Unassigned"),
+				date: get("date", new Date().toISOString().slice(0, 10)),
+				time: get("time", "09:00"),
+				notes: get("notes"),
+			});
+			if (didSucceed) {
+				toast.success(`Appointment booked for ${get("patientName", "walk-in patient")}`);
+				setOpen(false);
+			} else {
+				toast.error("Failed to book appointment. Please try again.");
+			}
+		} catch (error) {
+			console.error("Error creating appointment:", error);
+			toast.error("An error occurred. Please try again.");
+		} finally {
+			setIsSubmitting(false);
+		}
 	}
 
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
 			<DialogTrigger
 				render={
-					<Button size="sm">
+					<Button size="sm" className="h-9 gap-1.5 px-3">
 						<IconPlus />
 						<span className="hidden lg:inline">Book appointment</span>
 					</Button>
@@ -227,7 +249,10 @@ function AddAppointmentDialog() {
 			/>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>Book appointment</DialogTitle>
+					<DialogTitle className="flex items-center gap-2">
+						<IconCalendar className="size-5 text-primary" />
+						Book appointment
+					</DialogTitle>
 					<DialogDescription>Schedule a patient visit.</DialogDescription>
 				</DialogHeader>
 				<form id="appointment-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -258,8 +283,19 @@ function AddAppointmentDialog() {
 							</Select>
 						</div>
 						<div className="flex flex-col gap-3">
-							<Label htmlFor="optometrist">Optometrist</Label>
-							<Input id="optometrist" name="optometrist" placeholder="Dr. Alicia Ferrer" />
+							<Label htmlFor="optometrist">Doctor / Optometrist</Label>
+							<Select value={selectedDoctor} onValueChange={setSelectedDoctor}>
+								<SelectTrigger id="optometrist" className="w-full">
+									<SelectValue placeholder="Select doctor" />
+								</SelectTrigger>
+								<SelectContent>
+									{doctors.map((d) => (
+										<SelectItem key={d.id || d.name} value={d.name}>
+											{d.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</div>
 					</div>
 					<div className="grid grid-cols-2 gap-4">

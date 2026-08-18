@@ -20,7 +20,16 @@ import {
 
 const COLLECTION = "purchaseOrders";
 
-export const PO_STAGES = ["Draft", "Ordered", "Partially received", "Received"];
+// Every status an order can sit in, in the order it normally moves through.
+// "Cancelled" is terminal and sits outside that progression. The Purchased
+// page's status filter is built from this, so the two can't drift apart.
+export const PO_STAGES = [
+	"Draft",
+	"Ordered",
+	"Partially received",
+	"Received",
+	"Cancelled",
+];
 
 const PurchaseOrdersContext = React.createContext(null);
 
@@ -37,6 +46,16 @@ function nextOrderNumber(orders) {
 
 export function orderTotal(order) {
 	return (Number(order.quantity) || 0) * (Number(order.unitCost) || 0);
+}
+
+/** How many units of this order have actually arrived and been logged. */
+export function receivedQuantity(order) {
+	return Number(order.receivedQuantity) || 0;
+}
+
+/** Units still owed by the supplier — never negative, even on an over-delivery. */
+export function outstandingQuantity(order) {
+	return Math.max(0, (Number(order.quantity) || 0) - receivedQuantity(order));
 }
 
 /** Overdue only matters while the order is still outstanding. */
@@ -90,6 +109,38 @@ export function PurchaseOrdersProvider({ children }) {
 		return { didSucceed };
 	}, []);
 
+	// Records a delivery against this order. Stock itself is never touched
+	// here — the caller has already logged the batch that physically
+	// arrived, and a batch is the only thing in this app that moves stock
+	// in. This just books the receipt against the order and links it to
+	// that batch, so an order can't be quietly received twice and there's a
+	// trail from "what we ordered" to "what arrived".
+	//
+	// Partial deliveries accumulate: receiving 200 of 300 leaves the order
+	// "Partially received" and still owing 100.
+	const receiveOrder = React.useCallback(
+		async (id, { quantity, batchId } = {}) => {
+			const order = orders.find((o) => o.id === id);
+			if (!order) return { didSucceed: false };
+
+			const ordered = Number(order.quantity) || 0;
+			const already = receivedQuantity(order);
+			// Cap at what was ordered so an over-delivery can't push the order
+			// past 100% and read as owing negative units.
+			const total = ordered
+				? Math.min(already + (Number(quantity) || 0), ordered)
+				: already + (Number(quantity) || 0);
+
+			return updateOrder(id, {
+				receivedQuantity: total,
+				receivedBatchIds: [...(order.receivedBatchIds || []), batchId].filter(Boolean),
+				receivedDate: new Date().toISOString().slice(0, 10),
+				status: ordered && total >= ordered ? "Received" : "Partially received",
+			});
+		},
+		[orders, updateOrder]
+	);
+
 	// Called from wherever an item that came out of this order gets marked
 	// sold (glasses inventory, medication stock) — never from the Purchased
 	// page itself. `soldCount` accumulates across every sale linked to the
@@ -112,11 +163,12 @@ export function PurchaseOrdersProvider({ children }) {
 			addOrder,
 			updateOrder,
 			removeOrder,
+			receiveOrder,
 			markSoldUnits,
 			refresh: load,
 			nextOrderNumber: () => nextOrderNumber(orders),
 		}),
-		[orders, loading, addOrder, updateOrder, removeOrder, markSoldUnits, load]
+		[orders, loading, addOrder, updateOrder, removeOrder, receiveOrder, markSoldUnits, load]
 	);
 
 	return <PurchaseOrdersContext.Provider value={value}>{children}</PurchaseOrdersContext.Provider>;

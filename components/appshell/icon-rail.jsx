@@ -17,7 +17,8 @@ export function IconRail() {
 	const currentRailLinks = isServicesSection ? servicesRailLinks : businessRailLinks;
 
 	const isActive = (path) => {
-		// Check if current pathname starts with the link path
+		if (path === "/services") return pathname === "/services";
+		if (path === "/shop") return pathname === "/shop" || pathname === "/shop/";
 		return pathname.startsWith(path);
 	};
 
@@ -54,7 +55,7 @@ export function IconRail() {
             <Link
                 aria-label="St. Thomas UHC Eye Clinic home"
                 className="mb-3 flex size-8 items-center justify-center rounded-lg opacity-90"
-                href="/overview">
+                href="/">
 				<LogoIcon />
 			</Link>
             {currentRailLinks.map((item) => {

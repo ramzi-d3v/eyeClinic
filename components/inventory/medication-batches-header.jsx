@@ -4,7 +4,7 @@ import * as React from "react";
 import { Pill, Clock, CheckCircle2, AlertTriangle } from "lucide-react";
 
 import { useMedicationBatches, getExpiryStatus } from "@/lib/medication-batches-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 
 function isThisMonth(dateStr) {
 	if (!dateStr) return false;
@@ -29,7 +29,7 @@ export function MedicationBatchesHeader() {
 	}, [batches]);
 
 	return (
-		<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+		<StatCardDeck>
 			<StatCard
 				icon={Pill}
 				iconColor="#2F6FE0"
@@ -90,6 +90,6 @@ export function MedicationBatchesHeader() {
 					{ direction: "up", label: `${stats.expiring} expiring soon` },
 				]}
 			/>
-		</div>
+		</StatCardDeck>
 	);
 }

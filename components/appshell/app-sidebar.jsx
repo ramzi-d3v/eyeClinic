@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -51,6 +52,7 @@ export function AppSidebar({
 	nodes: folderTree,
 	tags,
 }) {
+	const pathname = usePathname();
 	const [view, setView] = React.useState("Folders");
 	const [query, setQuery] = React.useState("");
 	const { toggleSidebar, open, isMobile } = useSidebar();
@@ -124,12 +126,27 @@ export function AppSidebar({
 						<FolderTree nodes={nodes} />
 					) : (
 						<SidebarMenu>
-							{visibleTags.map((tag) => (
-								<SidebarMenuItem key={tag.title}>
-									<SidebarMenuButton className="gap-2" render={<Link href="#/tags" />}><TagIcon className="text-primary" /><span className="truncate">{tag.title}</span><span
-                                        className="ml-auto rounded-md bg-muted px-1.5 py-0.5 text-[11px] leading-none font-medium tabular-nums text-muted-foreground">{tag.count}</span></SidebarMenuButton>
-								</SidebarMenuItem>
-							))}
+							{visibleTags.map((tag) => {
+								const href = tag.path || "/services";
+								const isCurrent = pathname === tag.path;
+								return (
+									<SidebarMenuItem key={tag.title}>
+										<SidebarMenuButton
+											className="gap-2"
+											isActive={isCurrent}
+											render={<Link href={href} />}
+										>
+											<TagIcon className="text-primary size-4" />
+											<span className="truncate">{tag.title}</span>
+											{tag.count != null && (
+												<span className="ml-auto rounded-md bg-muted px-1.5 py-0.5 text-[11px] leading-none font-medium tabular-nums text-muted-foreground">
+													{tag.count}
+												</span>
+											)}
+										</SidebarMenuButton>
+									</SidebarMenuItem>
+								);
+							})}
 						</SidebarMenu>
 					)}
 				</SidebarGroup>

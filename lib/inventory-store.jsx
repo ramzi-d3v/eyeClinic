@@ -1,26 +1,72 @@
 "use client";
 
-// Shared client-side inventory state for the Inventory dashboard (business 2).
-// No backend yet, so this is a plain in-memory React Context: adding a glass
-// from the catalog table or from a batch, marking it sold, or logging a
-// defect all flow through the same store so every inventory screen (cards,
-// glasses table, batches, defects) stays in sync for the session. Not
-// persisted — a reload resets to the seed data below.
+// Shared inventory state for the Shop/Inventory dashboard, persisted to Firestore.
+// Manages inventoryBatches and inventoryItems collections with real-time optimistic
+// updates and Firestore synchronization.
 
 import * as React from "react";
+import {
+	createDocumentWithId,
+	newDocumentId,
+	updateDocument,
+	deleteDocument,
+	fetchDocuments,
+} from "@/firebase/databaseOperations";
+
+const BATCHES_COLLECTION = "inventoryBatches";
+const ITEMS_COLLECTION = "inventoryItems";
 
 const InventoryContext = React.createContext(null);
 
-function uid(prefix) {
-	return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+// Fixed product taxonomy — mirrors the three category pages under /shop
+// (Glasses, Frame, Spectacles; see shop-catalog-shared.jsx's
+// ITEM_TAG_SOURCES) and the categoryFilter each one renders with. Batches
+// and items are always one of these three, so pickers use this closed set
+// instead of the general-purpose "categories" master list, which can hold
+// anything (e.g. "Medication") and would otherwise let a batch/item get
+// tagged with a category none of the three pages ever filter for.
+export const PRODUCT_CATEGORIES = [
+	{ value: "Sunglasses", label: "Glasses" },
+	{ value: "Frame", label: "Frames" },
+	{ value: "Spectacles", label: "Spectacles" },
+];
+
+// A batch's own form already carries everything a catalog entry needs
+// (model, quantity, brand, pricing, …) — this derives the fields for a
+// linked item straight from the batch doc instead of asking every caller
+// to repeat them. `itemType` is passed in separately because one batch can
+// now register a product under more than one of the three fixed types
+// (see PRODUCT_CATEGORIES / the "Items" select in AddBatchDialog).
+//
+// `category` on the item is deliberately kept distinct from `itemType`:
+// `itemType` is the fixed Sunglasses/Frame/Spectacles value that decides
+// which /shop page the product shows up on; `category` is the batch's own
+// dynamic, admin-managed category (from Input Manager — could be anything,
+// e.g. "Designer", "Kids"). Collapsing the two into one field would mean
+// the real category never survives past the batch it came from, which is
+// exactly the mix-up the dashboard's Category Breakdown and the Sales page
+// used to show.
+export function productFieldsForBatch(batch, itemType) {
+	return {
+		model: batch.modelName || batch.batchNumber || "",
+		category: itemType,
+		productCategory: batch.category || "",
+		brand: batch.brand || "",
+		supplier: batch.supplier || "",
+		stock: Number(batch.quantity) || 0,
+		reorderLevel: 0,
+		costPrice: batch.buyingPrice ?? 0,
+		price: batch.sellingPrice ?? 0,
+		frameColor: batch.color || "",
+		coating: batch.coated || "",
+		storageLocationId: batch.storageLocationId || "",
+		notes: batch.notes || "",
+	};
 }
 
-function nextBatchNumber(batches) {
+export function nextBatchNumber(batches = []) {
 	const year = new Date().getFullYear();
 	const prefix = `BN-${year}-`;
-	// Based on the highest existing sequence, not the count, so a deleted
-	// batch never causes the next auto-generated number to collide with one
-	// still on record.
 	const highest = batches.reduce((max, b) => {
 		if (!b.batchNumber?.startsWith(prefix)) return max;
 		const n = Number(b.batchNumber.slice(prefix.length));
@@ -29,17 +75,18 @@ function nextBatchNumber(batches) {
 	return `${prefix}${String(highest + 1).padStart(3, "0")}`;
 }
 
-// Derives the stock badge purely from quantity vs. reorder level so it can
-// never drift out of sync with the numbers that produced it.
+// Derives the stock badge purely from quantity vs. reorder level
 export function getStockStatus(item) {
+	if (!item) return "Unknown";
 	const stock = Number(item.stock) || 0;
 	const reorder = Number(item.reorderLevel) || 0;
 	if (stock <= 0) return "Out of stock";
-	if (stock <= reorder) return "Low stock";
+	if (stock <= (reorder || 5)) return "Low stock";
 	return "In stock";
 }
 
 export function formatSpecs(item) {
+	if (!item) return "—";
 	if (item.category === "Lens" || item.category === "Contact lens") {
 		const r = item.sphereRight ? `R ${item.sphereRight}` : null;
 		const l = item.sphereLeft ? `L ${item.sphereLeft}` : null;
@@ -52,276 +99,211 @@ export function formatSpecs(item) {
 	return "—";
 }
 
-const seedBatches = [
-	{
-		id: "batch_seed_1",
-		batchNumber: "BN-2026-001",
-		category: "Glasses",
-		quantity: 300,
-		unit: "Pieces",
-		lensWidth: "58",
-		bridgeWidth: "14",
-		templeLength: "140",
-		receivedDate: "2026-07-09",
-		status: "Received",
-		notes: "Quarterly sunglasses restock.",
-		createdAt: "2026-07-01T09:00:00.000Z",
-		updatedAt: "2026-07-09T09:00:00.000Z",
-	},
-	{
-		id: "batch_seed_2",
-		batchNumber: "BN-2026-002",
-		category: "Spectacles",
-		quantity: 150,
-		unit: "Pairs",
-		lensWidth: "",
-		bridgeWidth: "",
-		templeLength: "",
-		sphereRight: "-1.50",
-		sphereLeft: "-1.25",
-		cylinderRight: "",
-		cylinderLeft: "",
-		axisRight: "",
-		axisLeft: "",
-		pd: "63",
-		receivedDate: null,
-		status: "Pending",
-		notes: "Progressive lens reorder.",
-		createdAt: "2026-08-01T09:00:00.000Z",
-		updatedAt: "2026-08-01T09:00:00.000Z",
-	},
-];
-
-const seedItems = [
-	{
-		id: "item_seed_1",
-		sku: "RB-AV-001",
-		model: "Aviator classic",
-		brand: "Ray-Ban",
-		category: "Sunglasses",
-		gender: "Unisex",
-		frameMaterial: "Metal",
-		frameColor: "Gold",
-		rimType: "Full rim",
-		lensWidth: "58",
-		bridgeWidth: "14",
-		templeLength: "140",
-		lensType: "Non-Rx",
-		sphereRight: "",
-		sphereLeft: "",
-		cylinderRight: "",
-		cylinderLeft: "",
-		axisRight: "",
-		axisLeft: "",
-		addPower: "",
-		pd: "",
-		baseCurve: "",
-		coating: "UV400",
-		supplier: "Luxottica",
-		batchId: "batch_seed_1",
-		costPrice: "98.00",
-		price: "154.00",
-		stock: 312,
-		reorderLevel: 40,
-		sold: 58,
-		notes: "",
-		createdAt: "2026-07-09T10:00:00.000Z",
-	},
-	{
-		id: "item_seed_2",
-		sku: "ESL-PHD-014",
-		model: "Progressive HD",
-		brand: "Essilor",
-		category: "Lens",
-		gender: "Unisex",
-		frameMaterial: "",
-		frameColor: "",
-		rimType: "",
-		lensWidth: "",
-		bridgeWidth: "",
-		templeLength: "",
-		lensType: "Progressive",
-		sphereRight: "-1.50",
-		sphereLeft: "-1.25",
-		cylinderRight: "-0.50",
-		cylinderLeft: "-0.75",
-		axisRight: "90",
-		axisLeft: "85",
-		addPower: "+2.00",
-		pd: "63",
-		baseCurve: "6.0",
-		coating: "Anti-reflective",
-		supplier: "EssilorLuxottica",
-		batchId: null,
-		costPrice: "52.00",
-		price: "89.50",
-		stock: 48,
-		reorderLevel: 25,
-		sold: 112,
-		notes: "",
-		createdAt: "2026-06-20T10:00:00.000Z",
-	},
-	{
-		id: "item_seed_3",
-		sku: "RB-WF-207",
-		model: "Wayfarer thin",
-		brand: "Ray-Ban",
-		category: "Frame",
-		gender: "Men",
-		frameMaterial: "Acetate",
-		frameColor: "Tortoise",
-		rimType: "Full rim",
-		lensWidth: "50",
-		bridgeWidth: "22",
-		templeLength: "145",
-		lensType: "Single vision",
-		sphereRight: "",
-		sphereLeft: "",
-		cylinderRight: "",
-		cylinderLeft: "",
-		axisRight: "",
-		axisLeft: "",
-		addPower: "",
-		pd: "",
-		baseCurve: "",
-		coating: "Scratch resistant",
-		supplier: "Luxottica",
-		batchId: null,
-		costPrice: "84.00",
-		price: "132.00",
-		stock: 0,
-		reorderLevel: 15,
-		sold: 76,
-		notes: "",
-		createdAt: "2026-05-11T10:00:00.000Z",
-	},
-	{
-		id: "item_seed_4",
-		sku: "ZN-BLG-019",
-		model: "Blue light guard",
-		brand: "Zenni",
-		category: "Lens",
-		gender: "Unisex",
-		frameMaterial: "",
-		frameColor: "",
-		rimType: "",
-		lensWidth: "",
-		bridgeWidth: "",
-		templeLength: "",
-		lensType: "Single vision",
-		sphereRight: "-0.75",
-		sphereLeft: "-0.75",
-		cylinderRight: "",
-		cylinderLeft: "",
-		axisRight: "",
-		axisLeft: "",
-		addPower: "",
-		pd: "61",
-		baseCurve: "5.5",
-		coating: "Blue light filter",
-		supplier: "Zenni Optical",
-		batchId: null,
-		costPrice: "18.00",
-		price: "42.00",
-		stock: 204,
-		reorderLevel: 30,
-		sold: 39,
-		notes: "",
-		createdAt: "2026-07-28T10:00:00.000Z",
-	},
-];
-
-const initialState = {
-	items: seedItems,
-	batches: seedBatches,
-};
-
 export function InventoryProvider({ children }) {
-	const [state, setState] = React.useState(initialState);
+	const [items, setItems] = React.useState([]);
+	const [batches, setBatches] = React.useState([]);
+	const [loading, setLoading] = React.useState(true);
 
-	const addItem = React.useCallback((entry) => {
-		const item = {
-			id: uid("item"),
-			createdAt: new Date().toISOString(),
-			sold: 0,
-			...entry,
-		};
-		setState((s) => ({ ...s, items: [item, ...s.items] }));
-		return item;
+	const loadData = React.useCallback(async () => {
+		setLoading(true);
+		try {
+			const [itemsRes, batchesRes] = await Promise.all([
+				fetchDocuments(ITEMS_COLLECTION),
+				fetchDocuments(BATCHES_COLLECTION),
+			]);
+			if (itemsRes.didSucceed) setItems(itemsRes.items || []);
+			if (batchesRes.didSucceed) setBatches(batchesRes.items || []);
+		} catch (error) {
+			console.error("Error loading inventory data:", error);
+		} finally {
+			setLoading(false);
+		}
 	}, []);
 
-	const updateItem = React.useCallback((id, patch) => {
-		setState((s) => ({
-			...s,
-			items: s.items.map((it) => (it.id === id ? { ...it, ...patch } : it)),
-		}));
-	}, []);
+	React.useEffect(() => {
+		loadData();
+	}, [loadData]);
 
-	const removeItem = React.useCallback((id) => {
-		setState((s) => ({ ...s, items: s.items.filter((it) => it.id !== id) }));
-	}, []);
-
-	const addBatch = React.useCallback((entry) => {
+	// Writes are optimistic: the row goes into state before the Firestore
+	// round trip, so the Items / Glasses / Frames / Spectacles tables and
+	// their counts update the instant you save. The document id is minted
+	// locally up front, so the row carries its real id from the start and
+	// related records can link to it immediately. A failed write rolls the
+	// row back out again rather than leaving a ghost in the table.
+	const addItem = React.useCallback(async (entry) => {
 		const now = new Date().toISOString();
-		const batch = {
-			id: uid("batch"),
-			status: "Pending",
+		const docData = {
 			...entry,
+			stock: Number(entry.stock) || 0,
+			sold: Number(entry.sold) || 0,
 			createdAt: now,
 			updatedAt: now,
 		};
-		setState((s) => ({ ...s, batches: [batch, ...s.batches] }));
-		return batch;
+		const docId = newDocumentId(ITEMS_COLLECTION);
+		const newItem = { ...docData, id: docId };
+
+		setItems((prev) => [newItem, ...prev]);
+
+		const { didSucceed } = await createDocumentWithId(docData, ITEMS_COLLECTION, docId);
+		if (!didSucceed) {
+			setItems((prev) => prev.filter((it) => it.id !== docId));
+			return { didSucceed: false };
+		}
+		return { didSucceed: true, item: newItem };
 	}, []);
 
-	// `updatedAt` is always stamped here, never taken from the caller — every
-	// batch edit (status change, received date, etc.) should move it, and a
-	// caller can't forget to bump it.
-	const updateBatch = React.useCallback((id, patch) => {
-		setState((s) => ({
-			...s,
-			batches: s.batches.map((b) =>
-				b.id === id ? { ...b, ...patch, updatedAt: new Date().toISOString() } : b
-			),
-		}));
+	const updateItem = React.useCallback(async (id, patch) => {
+		const fullPatch = { ...patch, updatedAt: new Date().toISOString() };
+		let previous;
+		setItems((prev) =>
+			prev.map((it) => {
+				if (it.id !== id) return it;
+				previous = it;
+				return { ...it, ...fullPatch };
+			})
+		);
+
+		const { didSucceed } = await updateDocument(ITEMS_COLLECTION, id, fullPatch);
+		if (!didSucceed && previous) {
+			setItems((prev) => prev.map((it) => (it.id === id ? previous : it)));
+		}
+		return { didSucceed };
 	}, []);
 
-	const removeBatch = React.useCallback((id) => {
-		setState((s) => ({ ...s, batches: s.batches.filter((b) => b.id !== id) }));
+	const removeItem = React.useCallback(async (id) => {
+		const { didSucceed } = await deleteDocument(ITEMS_COLLECTION, id);
+		if (didSucceed) {
+			setItems((prev) => prev.filter((it) => it.id !== id));
+		}
+		return { didSucceed };
 	}, []);
 
-	// Selling a unit takes stock out of circulation and counts toward "sold".
-	const markSold = React.useCallback((itemId, qty = 1) => {
-		setState((s) => ({
-			...s,
-			items: s.items.map((it) =>
-				it.id === itemId
-					? {
-							...it,
-							stock: Math.max(0, (Number(it.stock) || 0) - qty),
-							sold: (Number(it.sold) || 0) + qty,
-						}
-					: it
-			),
-		}));
+	// Pass `itemCategory` (one of PRODUCT_CATEGORIES) to register the batch's
+	// product at the same time. Both rows are pushed into state in one go
+	// before either write leaves the browser, so the new batch and its
+	// catalog entry surface together — the batch on Batches, the product on
+	// Items and on its own category page — without waiting on the network.
+	const addBatch = React.useCallback(async (entry, { itemCategory } = {}) => {
+		const now = new Date().toISOString();
+		const batchDoc = {
+			status: "In transit",
+			...entry,
+			quantity: Number(entry.quantity) || 0,
+			createdAt: now,
+			updatedAt: now,
+		};
+		const batchId = newDocumentId(BATCHES_COLLECTION);
+		const newBatch = { ...batchDoc, id: batchId };
+		setBatches((prev) => [newBatch, ...prev]);
+
+		let itemId = null;
+		let itemDoc = null;
+		if (itemCategory) {
+			itemDoc = {
+				...productFieldsForBatch(batchDoc, itemCategory),
+				batchId,
+				sold: 0,
+				createdAt: now,
+				updatedAt: now,
+			};
+			itemId = newDocumentId(ITEMS_COLLECTION);
+			setItems((prev) => [{ ...itemDoc, id: itemId }, ...prev]);
+		}
+
+		const [batchResult, itemResult] = await Promise.all([
+			createDocumentWithId(batchDoc, BATCHES_COLLECTION, batchId),
+			itemDoc
+				? createDocumentWithId(itemDoc, ITEMS_COLLECTION, itemId)
+				: Promise.resolve({ didSucceed: true }),
+		]);
+
+		if (!batchResult.didSucceed) {
+			setBatches((prev) => prev.filter((b) => b.id !== batchId));
+			if (itemId) setItems((prev) => prev.filter((i) => i.id !== itemId));
+			return { didSucceed: false };
+		}
+		// The batch landed but its product didn't — drop the product row so
+		// the tables don't show stock that was never actually recorded.
+		if (itemId && !itemResult.didSucceed) {
+			setItems((prev) => prev.filter((i) => i.id !== itemId));
+		}
+
+		return { didSucceed: true, batch: newBatch, docId: batchId, itemId };
 	}, []);
 
-	// Removes faulty units from sellable stock. The defect *record* itself
-	// (model, batch, reason, review status) lives in Firestore via
-	// defects-store.jsx — this only ever touches local stock.
-	const markDefective = React.useCallback((itemId, qty = 1) => {
-		setState((s) => ({
-			...s,
-			items: s.items.map((it) =>
-				it.id === itemId ? { ...it, stock: Math.max(0, (Number(it.stock) || 0) - qty) } : it
-			),
-		}));
+	const updateBatch = React.useCallback(async (id, patch) => {
+		const fullPatch = { ...patch, updatedAt: new Date().toISOString() };
+		let previous;
+		setBatches((prev) =>
+			prev.map((b) => {
+				if (b.id !== id) return b;
+				previous = b;
+				return { ...b, ...fullPatch };
+			})
+		);
+
+		const { didSucceed } = await updateDocument(BATCHES_COLLECTION, id, fullPatch);
+		if (!didSucceed && previous) {
+			setBatches((prev) => prev.map((b) => (b.id === id ? previous : b)));
+		}
+		return { didSucceed };
 	}, []);
+
+	const removeBatch = React.useCallback(async (id) => {
+		const { didSucceed } = await deleteDocument(BATCHES_COLLECTION, id);
+		if (didSucceed) {
+			setBatches((prev) => prev.filter((b) => b.id !== id));
+		}
+		return { didSucceed };
+	}, []);
+
+	const markSold = React.useCallback(async (itemId, qty = 1) => {
+		const current = items.find((i) => i.id === itemId);
+		if (!current) return { didSucceed: false };
+		const newStock = Math.max(0, (Number(current.stock) || 0) - qty);
+		const newSold = (Number(current.sold) || 0) + qty;
+		return updateItem(itemId, { stock: newStock, sold: newSold });
+	}, [items, updateItem]);
+
+	const markDefective = React.useCallback(async (itemId, qty = 1) => {
+		const current = items.find((i) => i.id === itemId);
+		if (!current) return { didSucceed: false };
+		const newStock = Math.max(0, (Number(current.stock) || 0) - qty);
+		return updateItem(itemId, { stock: newStock });
+	}, [items, updateItem]);
+
+	// Draws units off the batch they came from once they've left stock, so
+	// the batch document itself records how much of the shipment is left
+	// rather than sitting at the quantity it arrived with forever. Mirrors
+	// the medication store: `quantity` is what remains, `dispensed` and
+	// `defective` are what's gone, so remaining + gone always reconstructs
+	// the original delivery.
+	//
+	// Takes the total for the whole sale in one call rather than one call
+	// per item: a merged row spans several item entries that all share this
+	// batch, and firing a write per entry would have each one read the same
+	// pre-sale quantity and overwrite the others.
+	const drawDownBatch = React.useCallback(
+		async (batchId, { sold = 0, defective = 0 } = {}) => {
+			const take = (Number(sold) || 0) + (Number(defective) || 0);
+			if (!batchId || take <= 0) return { didSucceed: false };
+			const batch = batches.find((b) => b.id === batchId);
+			if (!batch) return { didSucceed: false };
+
+			const patch = { quantity: Math.max(0, (Number(batch.quantity) || 0) - take) };
+			if (sold) patch.dispensed = (Number(batch.dispensed) || 0) + Number(sold);
+			if (defective) patch.defective = (Number(batch.defective) || 0) + Number(defective);
+
+			return updateBatch(batchId, patch);
+		},
+		[batches, updateBatch]
+	);
 
 	const value = React.useMemo(
 		() => ({
-			items: state.items,
-			batches: state.batches,
+			items,
+			batches,
+			loading,
 			addItem,
 			updateItem,
 			removeItem,
@@ -330,9 +312,11 @@ export function InventoryProvider({ children }) {
 			removeBatch,
 			markSold,
 			markDefective,
-			nextBatchNumber: () => nextBatchNumber(state.batches),
+			drawDownBatch,
+			refresh: loadData,
+			nextBatchNumber: () => nextBatchNumber(batches),
 		}),
-		[state, addItem, updateItem, removeItem, addBatch, updateBatch, removeBatch, markSold, markDefective]
+		[items, batches, loading, addItem, updateItem, removeItem, addBatch, updateBatch, removeBatch, markSold, markDefective, drawDownBatch, loadData]
 	);
 
 	return <InventoryContext.Provider value={value}>{children}</InventoryContext.Provider>;

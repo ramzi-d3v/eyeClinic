@@ -447,13 +447,27 @@ function buildColumns({ items, onView, onUpdateStatus, onDelete }) {
     }),
     columnHelper.accessor("quantity", {
       header: "Qty",
-      cell: ({ row }) => (
-        <div className="flex items-center gap-1 text-sm whitespace-nowrap">
-          <IconBox className="size-3.5 shrink-0 text-muted-foreground" />
-          <span>{row.original.quantity ?? 0}</span>
-          <span className="text-[11px] text-muted-foreground">{row.original.unit || "pcs"}</span>
-        </div>
-      ),
+      cell: ({ row }) => {
+        const batch = row.original;
+        // `quantity` is what's left; anything sold or written off has moved
+        // into dispensed/defective, so adding them back gives what arrived.
+        const gone = (Number(batch.dispensed) || 0) + (Number(batch.defective) || 0);
+        const remaining = Number(batch.quantity) || 0;
+        return (
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center gap-1 text-sm whitespace-nowrap">
+              <IconBox className="size-3.5 shrink-0 text-muted-foreground" />
+              <span>{remaining}</span>
+              <span className="text-[11px] text-muted-foreground">{batch.unit || "pcs"}</span>
+            </div>
+            {gone > 0 && (
+              <span className="text-[10px] text-muted-foreground tabular-nums">
+                of {remaining + gone} received
+              </span>
+            )}
+          </div>
+        );
+      },
     }),
     columnHelper.accessor("sellingPrice", {
       header: "Selling Price",
@@ -579,7 +593,6 @@ export function BatchesTable() {
   const [orderIds, setOrderIds] = React.useState(null);
   const [viewingBatch, setViewingBatch] = React.useState(null);
   const [viewOpen, setViewOpen] = React.useState(false);
-  const [selectedBatchForAdd, setSelectedBatchForAdd] = React.useState(null);
 
   const selectedCount = Object.keys(rowSelection).length;
   const hasSelection = selectedCount > 0;
@@ -817,32 +830,6 @@ export function BatchesTable() {
                 <span className="text-sm text-muted-foreground">
                   {selectedCount} selected
                 </span>
-                <Select value={selectedBatchForAdd || ""} onValueChange={setSelectedBatchForAdd}>
-                  <SelectTrigger size="sm" className="w-40 h-9">
-                    <SelectValue placeholder="Select batch..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {batches.map((batch) => (
-                      <SelectItem key={batch.id} value={batch.id}>
-                        {batch.batchNumber} · {batch.category || "Glasses"}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  size="sm"
-                  className="h-9 gap-1.5 px-3"
-                  disabled={!selectedBatchForAdd}
-                  onClick={() => {
-                    // Handle adding selected items to batch
-                    toast.success(`Added ${selectedCount} items to batch`);
-                    setRowSelection({});
-                    setSelectedBatchForAdd(null);
-                  }}
-                >
-                  <IconPlus className="size-4" />
-                  Add to batch
-                </Button>
               </div>
             )}
             <Button
@@ -1028,3 +1015,4 @@ export function BatchesTable() {
     </div>
   );
 }
+

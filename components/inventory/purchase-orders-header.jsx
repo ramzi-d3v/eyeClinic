@@ -4,7 +4,7 @@ import * as React from "react";
 import { ClipboardList, Truck, AlertTriangle, DollarSign } from "lucide-react";
 
 import { usePurchaseOrders, orderTotal, isOverdue } from "@/lib/purchase-orders-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 import { formatMoney } from "@/lib/utils";
 
 export function PurchaseOrdersHeader() {
@@ -29,7 +29,7 @@ export function PurchaseOrdersHeader() {
 	}, [orders]);
 
 	return (
-		<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+		<StatCardDeck>
 			<StatCard
 				icon={ClipboardList}
 				iconColor="#2F6FE0"
@@ -84,6 +84,6 @@ export function PurchaseOrdersHeader() {
 				trendData={[4, 5, 5, 6, 6, 7, 7, 8]}
 				footerStats={[]}
 			/>
-		</div>
+		</StatCardDeck>
 	);
 }

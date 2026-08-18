@@ -35,6 +35,24 @@ const createDocument = async (data, cln) => {
   }
 };
 
+// Mints a document id locally — no network call. Lets a caller put the row
+// into local state, and link other records to it, before the write has
+// reached the server. Pair with createDocumentWithId to actually persist.
+const newDocumentId = (cln) => doc(collection(db, cln)).id;
+
+const createDocumentWithId = async (data, cln, docId) => {
+  try {
+    await setDoc(doc(db, cln, docId), data);
+    return { didSucceed: true, docId };
+  } catch (error) {
+    console.error("Error creating document: ", error);
+    return {
+      didSucceed: false,
+      message: "something went wrong..document not added",
+    };
+  }
+};
+
 const fetchDocuments = async (cln) => {
   let items = [];
   try {
@@ -439,6 +457,8 @@ const getMultipleDocsByIds = async (cln, ids) => {
 export {
   // Original functions
   createDocument,
+  createDocumentWithId,
+  newDocumentId,
   updateDocument,
   deleteDocument,
   fetchDocuments,

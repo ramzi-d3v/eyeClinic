@@ -6,7 +6,7 @@
 // as storage-locations-store.jsx. Kept as its own store (not folded into
 // inventory-store) because a medication batch is one self-contained stock
 // entry — there's no separate "items" table the way glasses batches fan out
-// into individual SKUs.
+// into individual product lines.
 
 import * as React from "react";
 import {

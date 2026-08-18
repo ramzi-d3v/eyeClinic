@@ -8,7 +8,7 @@ export default function ContactLensFittingAppointmentsPage() {
 			<AppShell>
 				<div className="flex flex-col gap-6">
 					<div>
-						<h1 className="text-3xl font-bold">Contact lens fitting</h1>
+						<h1 className="text-3xl font-bold title-gradient">Contact lens fitting</h1>
 						<p className="text-muted-foreground">Appointments booked for a contact lens fitting.</p>
 					</div>
 					<AppointmentsTable serviceFilter="Contact lens fitting" />

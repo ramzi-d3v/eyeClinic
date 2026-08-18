@@ -9,6 +9,7 @@ import {
   IconChevronsLeft,
   IconChevronsRight,
   IconDotsVertical,
+  IconDownload,
   IconMapPin,
   IconSearch,
   IconTrash,
@@ -42,12 +43,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -75,6 +71,7 @@ import {
   DetailTag,
   DetailText,
 } from "@/components/inventory/detail-sheet";
+import { cn } from "@/lib/utils";
 
 const features = tableFeatures({
   columnFilteringFeature,
@@ -102,6 +99,8 @@ function occupancyStage(batchCount) {
   if (batchCount <= 2) return "In use";
   return "At capacity";
 }
+
+const STAGE_OPTIONS = ["Empty", "In use", "At capacity"];
 
 /**
  * LocationViewerDialog
@@ -306,6 +305,7 @@ export function StorageLocationsTable() {
   const { locations, loading, removeLocation } = useStorageLocations();
   const { batches } = useInventory();
   const [search, setSearch] = React.useState("");
+  const [stageFilter, setStageFilter] = React.useState("all");
   const [rowSelection, setRowSelection] = React.useState({});
   const [columnVisibility, setColumnVisibility] = React.useState({});
   const [columnFilters, setColumnFilters] = React.useState([]);
@@ -344,13 +344,63 @@ export function StorageLocationsTable() {
     [batches, handleDelete]
   );
 
-  const filtered = React.useMemo(() => {
+  // Everything except stage, so the stage pills show accurate counts for
+  // what clicking each one would return — same approach as the Items table.
+  const searched = React.useMemo(() => {
     const needle = search.trim().toLowerCase();
     if (!needle) return locations;
     return locations.filter((l) =>
       [l.room, l.shelf, l.notes].filter(Boolean).join(" ").toLowerCase().includes(needle)
     );
   }, [locations, search]);
+
+  const stageCounts = React.useMemo(() => {
+    const counts = { all: searched.length, Empty: 0, "In use": 0, "At capacity": 0 };
+    searched.forEach((l) => {
+      const batchCount = batches.filter((b) => b.storageLocationId === l.id).length;
+      const stage = occupancyStage(batchCount);
+      counts[stage] += 1;
+    });
+    return counts;
+  }, [searched, batches]);
+
+  const filtered = React.useMemo(() => {
+    if (stageFilter === "all") return searched;
+    return searched.filter((l) => {
+      const batchCount = batches.filter((b) => b.storageLocationId === l.id).length;
+      return occupancyStage(batchCount) === stageFilter;
+    });
+  }, [searched, batches, stageFilter]);
+
+  const activeChips = React.useMemo(() => {
+    const chips = [];
+    if (search) chips.push({ key: "search", label: `"${search}"`, onRemove: () => setSearch("") });
+    if (stageFilter !== "all")
+      chips.push({ key: "stage", label: stageFilter, onRemove: () => setStageFilter("all") });
+    return chips;
+  }, [search, stageFilter]);
+
+  const handleExport = React.useCallback(() => {
+    if (!filtered.length) {
+      toast.error("No data to export");
+      return;
+    }
+    const headers = ["Room", "Shelf", "Batches", "Status", "Notes", "Registered"];
+    const rows = filtered.map((l) => {
+      const batchCount = batches.filter((b) => b.storageLocationId === l.id).length;
+      return [l.room, l.shelf, batchCount, occupancyStage(batchCount), l.notes || "", formatDate(l.createdAt)];
+    });
+    const escape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = [headers, ...rows].map((row) => row.map(escape).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `storage-locations-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${rows.length} location${rows.length === 1 ? "" : "s"}`);
+  }, [filtered, batches]);
 
   const table = useTable({
     features,
@@ -368,69 +418,145 @@ export function StorageLocationsTable() {
 
   return (
     <div className="flex w-full flex-col gap-4">
-      <div className="flex items-center justify-between gap-2">
-        <InputGroup className="w-full sm:w-64">
-          <InputGroupAddon align="inline-start">
-            <IconSearch className="size-4 text-muted-foreground" />
-          </InputGroupAddon>
-          <InputGroupInput
-            placeholder="Search room, shelf, notes…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label="Search storage locations"
-          />
-          {search && (
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton type="button" size="icon-xs" onClick={() => setSearch("")}>
+      {/* Filter bar — same shape as the Items table: search + status pills + export */}
+      <div className="flex flex-col gap-3 px-4 lg:px-6">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Search */}
+          <div className="relative flex-1 min-w-[180px] max-w-xs">
+            <IconSearch className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Search room, shelf, notes…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-9 pl-9 pr-8 bg-background/60 border-border/50"
+              aria-label="Search storage locations"
+            />
+            {search && (
+              <button
+                onClick={() => setSearch("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
                 <IconX className="size-3.5" />
                 <span className="sr-only">Clear search</span>
-              </InputGroupButton>
-            </InputGroupAddon>
-          )}
-        </InputGroup>
-        <AddLocationDialog />
+              </button>
+            )}
+          </div>
+
+          {/* Stage filter pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setStageFilter("all")}
+              className={cn(
+                "flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors",
+                stageFilter === "all" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted/50"
+              )}
+            >
+              All
+              <span className="text-xs text-muted-foreground">{stageCounts.all}</span>
+            </button>
+            {STAGE_OPTIONS.map((stage) => (
+              <button
+                key={stage}
+                type="button"
+                onClick={() => setStageFilter(stageFilter === stage ? "all" : stage)}
+                className={cn(
+                  "flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors",
+                  stageFilter === stage ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted/50"
+                )}
+              >
+                {stage}
+                <span className="text-xs text-muted-foreground">{stageCounts[stage]}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Actions */}
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={handleExport} disabled={!filtered.length}>
+              <IconDownload className="size-3.5" />
+              Export
+            </Button>
+            <AddLocationDialog />
+          </div>
+        </div>
+
+        {/* Active filters */}
+        {activeChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-sm text-muted-foreground">
+              {filtered.length} of {locations.length} location{locations.length === 1 ? "" : "s"}
+            </span>
+            {activeChips.map((chip) => (
+              <Badge key={chip.key} variant="secondary" className="h-6 gap-1 bg-background/80 pr-1 pl-2 backdrop-blur-sm">
+                {chip.label}
+                <button
+                  type="button"
+                  className="rounded-full p-0.5 hover:bg-foreground/10 hover:text-destructive"
+                  onClick={chip.onRemove}
+                >
+                  <IconX className="size-3" />
+                  <span className="sr-only">Remove filter</span>
+                </button>
+              </Badge>
+            ))}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-xs"
+              onClick={() => {
+                setSearch("");
+                setStageFilter("all");
+              }}
+            >
+              Clear all
+            </Button>
+          </div>
+        )}
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-border/50 bg-background/40 backdrop-blur-sm">
-        <div className="min-w-[800px]">
-          <Table>
-            <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur-sm">
-              {table.getHeaderGroups().map((headerGroup) => (
-                <TableRow key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (
-                    <TableHead key={header.id} colSpan={header.colSpan} className="py-2.5 text-sm font-medium">
-                      {header.isPlaceholder ? null : <FlexRender header={header} />}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              ))}
-            </TableHeader>
-            <TableBody>
-              {table.getRowModel().rows?.length ? (
-                table.getRowModel().rows.map((row) => (
-                  <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id} className="py-2.5 text-sm">
-                        <FlexRender cell={cell} />
-                      </TableCell>
+      <div className="relative flex flex-col gap-4 overflow-auto px-4 pt-4 lg:px-6">
+        <div className="overflow-x-auto rounded-lg border border-border/50 bg-background/40 backdrop-blur-sm">
+          <div className="min-w-[800px]">
+            <Table>
+              <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur-sm">
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <TableRow key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <TableHead key={header.id} colSpan={header.colSpan} className="py-2.5 text-sm font-medium">
+                        {header.isPlaceholder ? null : <FlexRender header={header} />}
+                      </TableHead>
                     ))}
                   </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={columns.length} className="h-24 text-center text-sm text-muted-foreground">
-                    {loading
-                      ? "Loading storage locations…"
-                      : "No storage locations yet — register one to get started."}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {table.getRowModel().rows?.length ? (
+                  table.getRowModel().rows.map((row) => (
+                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id} className="py-2.5 text-sm">
+                          <FlexRender cell={cell} />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableRow>
+                    <TableCell colSpan={columns.length} className="h-24 text-center text-sm text-muted-foreground">
+                      {loading
+                        ? "Loading storage locations…"
+                        : "No storage locations yet — register one to get started."}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       </div>
 
-      <div className="flex items-center justify-between px-1">
+      <div className="flex items-center justify-between px-4">
         <div className="hidden text-sm text-muted-foreground lg:block">
           {table.getFilteredSelectedRowModel().rows.length} of{" "}
           {table.getFilteredRowModel().rows.length} selected

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { IconPlus, IconRefresh } from "@tabler/icons-react";
+import { IconPill, IconPlus, IconRefresh } from "@tabler/icons-react";
 import { toast } from "sonner";
 
 import { useMedicationBatches } from "@/lib/medication-batches-store";
@@ -58,6 +58,8 @@ export function AddMedicationBatchDialog({
 	trigger,
 	batch: existingBatch = null,
 	referenceBatch = null,
+	prefill = null,
+	onSuccess,
 	open: openProp,
 	onOpenChange: onOpenChangeProp,
 }) {
@@ -116,19 +118,24 @@ export function AddMedicationBatchDialog({
 
 		setSubmitting(true);
 		let didSucceed;
+		let created;
 		if (isEditing) {
 			({ didSucceed } = await updateBatch(existingBatch.id, entry));
 		} else if (isAddingToExisting) {
 			// New line under the same batch — inherits where the rest of the
 			// batch already stands (status, receiving date) rather than
 			// resetting to "Pending".
-			({ didSucceed } = await addBatch({
+			({ didSucceed, batch: created } = await addBatch({
 				...entry,
 				status: referenceBatch.status,
 				receivedDate: referenceBatch.receivedDate || null,
 			}));
 		} else {
-			({ didSucceed } = await addBatch({ ...entry, receivedDate: null, status: "Pending" }));
+			({ didSucceed, batch: created } = await addBatch({
+				...entry,
+				receivedDate: null,
+				status: "Pending",
+			}));
 		}
 		setSubmitting(false);
 
@@ -147,6 +154,14 @@ export function AddMedicationBatchDialog({
 		setOpen(false);
 		form.reset();
 		setBatchNumber("");
+		// Hands back the batch id and quantity so a caller like the receive
+		// flow can book this delivery against its purchase order.
+		if (onSuccess) {
+			onSuccess({
+				batchId: created?.id ?? existingBatch?.id,
+				quantity: entry.quantity,
+			});
+		}
 	}
 
 	// A row's "Edit" menu item opens this dialog by flipping the controlled
@@ -169,7 +184,8 @@ export function AddMedicationBatchDialog({
 			)}
 			<DialogContent className="flex max-h-[90vh] flex-col gap-0 p-0 sm:max-w-3xl">
 				<DialogHeader className="gap-1 px-6 pt-6">
-					<DialogTitle>
+					<DialogTitle className="flex items-center gap-2">
+						<IconPill className="size-5 text-primary" />
 						{isEditing
 							? "Edit medication batch"
 							: isAddingToExisting
@@ -227,7 +243,7 @@ export function AddMedicationBatchDialog({
 									id="drugName"
 									name="drugName"
 									placeholder="Tropicamide"
-									defaultValue={existingBatch?.drugName}
+									defaultValue={existingBatch?.drugName ?? prefill?.drugName}
 									required
 								/>
 							</div>
@@ -258,7 +274,7 @@ export function AddMedicationBatchDialog({
 						</div>
 						<div className="flex flex-col gap-3">
 							<Label htmlFor="unit">Unit</Label>
-							<Select name="unit" defaultValue={existingBatch?.unit || units[0] || ""}>
+							<Select name="unit" defaultValue={existingBatch?.unit || prefill?.unit || units[0] || ""}>
 								<SelectTrigger id="unit" className="w-full">
 									<SelectValue placeholder="Select a unit" />
 								</SelectTrigger>
@@ -288,7 +304,7 @@ export function AddMedicationBatchDialog({
 								type="number"
 								min="0"
 								placeholder="120"
-								defaultValue={existingBatch?.quantity}
+								defaultValue={existingBatch?.quantity ?? prefill?.quantity}
 								required
 							/>
 						</div>
@@ -326,7 +342,7 @@ export function AddMedicationBatchDialog({
 								step="0.01"
 								min="0"
 								placeholder="4.50"
-								defaultValue={existingBatch?.costPrice}
+								defaultValue={existingBatch?.costPrice ?? prefill?.costPrice}
 							/>
 						</div>
 						<div className="flex flex-col gap-3">
@@ -346,7 +362,7 @@ export function AddMedicationBatchDialog({
 					<div className="grid grid-cols-2 gap-4">
 						<div className="flex flex-col gap-3">
 							<Label htmlFor="supplier">Supplier</Label>
-							<Select name="supplier" defaultValue={existingBatch?.supplier || referenceBatch?.supplier || ""}>
+							<Select name="supplier" defaultValue={existingBatch?.supplier || referenceBatch?.supplier || prefill?.supplier || ""}>
 								<SelectTrigger id="supplier" className="h-9 min-w-0 w-full">
 									<SelectValue placeholder="Select supplier" />
 								</SelectTrigger>
@@ -370,7 +386,7 @@ export function AddMedicationBatchDialog({
 							<Label htmlFor="storageLocationId">Storage location</Label>
 							<Select
 								name="storageLocationId"
-								defaultValue={existingBatch?.storageLocationId || referenceBatch?.storageLocationId || ""}
+								defaultValue={existingBatch?.storageLocationId || referenceBatch?.storageLocationId || prefill?.storageLocationId || ""}
 							>
 								<SelectTrigger id="storageLocationId" className="w-full">
 									<SelectValue placeholder="Select a room / shelf" />

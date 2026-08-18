@@ -4,7 +4,7 @@ import * as React from "react";
 import { Glasses, Eye, Tag, AlertTriangle } from "lucide-react";
 
 import { useInventory, getStockStatus } from "@/lib/inventory-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 import { formatMoney } from "@/lib/utils";
 
 const isFrame = (item) => item.category === "Frame" || item.category === "Sunglasses";
@@ -43,14 +43,14 @@ function Header() {
 	}, [items]);
 
 	return (
-		<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+		<StatCardDeck>
 			<StatCard
 				icon={Glasses}
 				iconColor="#2F6FE0"
 				iconBg="#DCE9FB"
 				cardBg="#EEF4FD"
 				label="Frames in stock"
-				sublabel={`${items.filter(isFrame).length} SKUs`}
+				sublabel={`${items.filter(isFrame).length} products`}
 				value={stats.frameUnits.toLocaleString()}
 				trendColor="#2F6FE0"
 				trendData={[10, 14, 12, 18, 15, 22, 19, 26]}
@@ -66,7 +66,7 @@ function Header() {
 				iconBg="#FBDFC9"
 				cardBg="#FDF1E7"
 				label="Lenses in stock"
-				sublabel={`${items.filter(isLens).length} SKUs`}
+				sublabel={`${items.filter(isLens).length} products`}
 				value={stats.lensUnits.toLocaleString()}
 				trendColor="#D9822B"
 				trendData={[18, 14, 20, 16, 22, 17, 24, 19]}
@@ -81,7 +81,7 @@ function Header() {
 				iconBg="#CDEFE1"
 				cardBg="#EAF7F2"
 				label="Average glass price"
-				sublabel="Across all SKUs"
+				sublabel="Across all products"
 				value={formatMoney(stats.avgPrice, { decimals: 2 })}
 				trendColor="#0F6E56"
 				trendData={[14, 16, 15, 18, 17, 20, 19, 22]}
@@ -107,7 +107,7 @@ function Header() {
 					{ direction: "up", label: `${formatMoney(stats.stockValue)} stock value` },
 				]}
 			/>
-		</div>
+		</StatCardDeck>
 	);
 }
 

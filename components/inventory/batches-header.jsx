@@ -4,7 +4,7 @@ import * as React from "react";
 import { Package, Clock, CheckCircle2, Boxes } from "lucide-react";
 
 import { useInventory } from "@/lib/inventory-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 
 function isThisMonth(dateStr) {
 	if (!dateStr) return false;
@@ -35,7 +35,7 @@ export function BatchesHeader() {
 	}, [batches, items]);
 
 	return (
-		<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+		<StatCardDeck>
 			<StatCard
 				icon={Package}
 				iconColor="#2F6FE0"
@@ -86,13 +86,13 @@ export function BatchesHeader() {
 				iconColor="#5B4FCF"
 				iconBg="#E3E0FB"
 				cardBg="#F3F1FE"
-				label="Avg. SKUs per batch"
+				label="Avg. products per batch"
 				sublabel="Glasses assigned per order"
 				value={stats.avgItemsPerBatch}
 				trendColor="#5B4FCF"
 				trendData={[4, 5, 4, 6, 5, 7, 6, Number(stats.avgItemsPerBatch) || 1]}
-				footerStats={[{ direction: "up", label: `${items.filter((i) => i.batchId).length} SKUs linked` }]}
+				footerStats={[{ direction: "up", label: `${items.filter((i) => i.batchId).length} products linked` }]}
 			/>
-		</div>
+		</StatCardDeck>
 	);
 }

@@ -12,7 +12,7 @@ import {
   IconRefresh,
 } from "@tabler/icons-react";
 
-import { useShop } from "@/lib/shop-store";
+import { useInventory, PRODUCT_CATEGORIES, productFieldsForBatch } from "@/lib/inventory-store";
 import { useStorageLocations, locationLabel } from "@/lib/storage-locations-store";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,6 +46,7 @@ const DEFAULT_BATCH = {
   batchNumber: "",
   modelName: "",
   category: "",
+  itemType: "",
   quantity: "",
   unit: "",
   status: "In transit",
@@ -60,17 +61,31 @@ const DEFAULT_BATCH = {
   sellingPrice: "",
 };
 
+/**
+ * @param prefill  Seeds a *new* batch's form (ignored when editing). Used by
+ *                 the Purchased page to open this dialog already filled in
+ *                 from the order being received, so logging what arrived
+ *                 doesn't mean retyping what was ordered.
+ * @param onSuccess Called with the created/updated batch result, so a caller
+ *                 like the receive flow can link the order to the new batch.
+ */
 export function AddBatchDialog({
   batch = null,
+  prefill = null,
   trigger,
   onSuccess,
+  open: openProp,
   onOpenChange: externalOnOpenChange
 }) {
-  const { addBatch, updateBatch } = useShop();
+  const { addBatch, updateBatch, addItem, updateItem, items, nextBatchNumber } = useInventory();
   const { categories, units, suppliers, brands, colors, coatings } = useInputs();
   const { locations } = useStorageLocations();
 
-  const [open, setOpen] = React.useState(false);
+  // Controlled when `open` is passed (the receive flow opens this from a
+  // row menu, which can't host a DialogTrigger); self-managing otherwise.
+  const isControlled = openProp !== undefined;
+  const [internalOpen, setInternalOpen] = React.useState(false);
+  const open = isControlled ? openProp : internalOpen;
   const [formData, setFormData] = React.useState(DEFAULT_BATCH);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
@@ -83,6 +98,9 @@ export function AddBatchDialog({
           batchNumber: batch.batchNumber || "",
           modelName: batch.modelName || "",
           category: batch.category || "",
+          // Batches saved before Items existed only carry `category`, so
+          // fall back to it when it happens to be one of the three types.
+          itemType: batch.itemType || "",
           quantity: batch.quantity?.toString() || "",
           unit: batch.unit || "",
           status: batch.status || "Pending",
@@ -97,23 +115,42 @@ export function AddBatchDialog({
           sellingPrice: batch.sellingPrice?.toString() || "",
         });
       } else {
-        setFormData(DEFAULT_BATCH);
+        setFormData({ ...DEFAULT_BATCH, ...(prefill || {}) });
       }
     }
+    // `prefill` is read only as the dialog opens — re-seeding mid-edit would
+    // throw away whatever the user has already typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, batch]);
 
   const handleOpenChange = React.useCallback(
     (newOpen) => {
-      setOpen(newOpen);
+      if (!isControlled) setInternalOpen(newOpen);
       if (externalOnOpenChange) {
         externalOnOpenChange(newOpen);
       }
     },
-    [externalOnOpenChange]
+    [isControlled, externalOnOpenChange]
   );
 
   const handleChange = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  // Which attributes the selected item type actually uses: Glasses has no
+  // colour of its own, a Frame has no lens coating, and Spectacles carry
+  // both. The unused field is disabled and its value cleared, so Firestore
+  // never stores an attribute that item type doesn't have.
+  const isColorMuted = formData.itemType === "Sunglasses";
+  const isCoatedMuted = formData.itemType === "Frame";
+
+  const handleItemTypeChange = (value) => {
+    setFormData((prev) => ({
+      ...prev,
+      itemType: value,
+      color: value === "Sunglasses" ? "" : prev.color,
+      coated: value === "Frame" ? "" : prev.coated,
+    }));
   };
 
   const handleSubmit = async (e) => {
@@ -133,6 +170,12 @@ export function AddBatchDialog({
         return;
       }
 
+      if (!formData.itemType) {
+        toast.error("Please select an item");
+        setIsSubmitting(false);
+        return;
+      }
+
       if (!formData.quantity || Number(formData.quantity) <= 0) {
         toast.error("Please enter a valid quantity");
         setIsSubmitting(false);
@@ -143,13 +186,14 @@ export function AddBatchDialog({
         batchNumber: formData.batchNumber.trim(),
         modelName: formData.modelName?.trim() || "",
         category: formData.category,
+        itemType: formData.itemType,
         quantity: Number(formData.quantity),
         unit: formData.unit || "Pieces",
         status: formData.status,
         supplier: formData.supplier || "",
         brand: formData.brand || "",
-        color: formData.color || "",
-        coated: formData.coated || "",
+        color: isColorMuted ? "" : formData.color || "",
+        coated: isCoatedMuted ? "" : formData.coated || "",
         storageLocationId: formData.storageLocationId || "",
         notes: formData.notes?.trim() || "",
         receivedDate: formData.status === "Received" ? new Date().toISOString().slice(0, 10) : null,
@@ -157,25 +201,52 @@ export function AddBatchDialog({
         sellingPrice: formData.sellingPrice ? Number(formData.sellingPrice) : 0,
       };
 
-      let result;
-      if (isEditing && batch) {
-        result = await updateBatch(batch.id, data);
-        if (result.didSucceed) {
-          toast.success(`Batch ${batch.batchNumber} updated successfully`);
+      // A new batch registers its product in the same call, so the batch and
+      // its catalog entry appear together the moment this runs. Closing the
+      // dialog doesn't wait on either write.
+      if (!isEditing) {
+        const result = await addBatch(data, { itemCategory: data.itemType });
+        if (!result.didSucceed) {
+          toast.error("Failed to create batch");
+          return;
         }
+        toast.success(`Batch ${data.batchNumber} created successfully`);
+        handleOpenChange(false);
+        // Hands back the batch id and quantity so a caller like the receive
+        // flow can book this delivery against its purchase order.
+        if (onSuccess) onSuccess({ batchId: result.docId, quantity: data.quantity });
+        return;
+      }
+
+      const result = await updateBatch(batch.id, data);
+      if (!result.didSucceed) {
+        toast.error("Failed to update batch");
+        return;
+      }
+      toast.success(`Batch ${batch.batchNumber} updated successfully`);
+
+      // Keep this batch's catalog entry in sync. It's filed under the
+      // selected Items type, since that's the value /shop/glasses,
+      // /shop/frame and /shop/spectacles each filter on.
+      const previouslyLinked = items.filter((i) => i.batchId === batch.id);
+      const existing = previouslyLinked.find((i) => i.category === data.itemType);
+      const fields = productFieldsForBatch(data, data.itemType);
+
+      if (existing) {
+        await updateItem(existing.id, fields);
       } else {
-        result = await addBatch(data);
-        if (result.didSucceed) {
-          toast.success(`Batch ${data.batchNumber} created successfully`);
+        await addItem({ ...fields, batchId: batch.id });
+      }
+      // Anything still linked under a previously-selected item type no
+      // longer belongs to this batch — free it back to unassigned.
+      for (const item of previouslyLinked) {
+        if (item.id !== existing?.id) {
+          await updateItem(item.id, { batchId: null });
         }
       }
 
-      if (result.didSucceed) {
-        handleOpenChange(false);
-        if (onSuccess) onSuccess();
-      } else {
-        toast.error(result.error || (isEditing ? "Failed to update batch" : "Failed to create batch"));
-      }
+      handleOpenChange(false);
+      if (onSuccess) onSuccess({ batchId: batch.id, quantity: data.quantity });
     } catch (error) {
       console.error("Error submitting batch:", error);
       toast.error("Something went wrong. Please try again.");
@@ -195,12 +266,8 @@ export function AddBatchDialog({
   };
 
   const generateBatchNumber = React.useCallback(() => {
-    const year = new Date().getFullYear();
-    const timestamp = Date.now().toString().slice(-6);
-    const randomNum = Math.floor(Math.random() * 1000).toString().padStart(3, "0");
-    const batchNum = `BATCH-${year}-${timestamp}${randomNum}`;
-    handleChange("batchNumber", batchNum);
-  }, []);
+    handleChange("batchNumber", nextBatchNumber());
+  }, [nextBatchNumber]);
 
   const triggerElement = trigger || (
     <Button size="sm" className="gap-1.5">
@@ -209,9 +276,13 @@ export function AddBatchDialog({
     </Button>
   );
 
+  // Opened from a row's menu (the receive flow) there's no element here to
+  // host a trigger — skip it rather than showing a stray "New batch" button.
+  const showTrigger = trigger !== null;
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger>{triggerElement}</DialogTrigger>
+      {showTrigger && <DialogTrigger asChild>{triggerElement}</DialogTrigger>}
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -270,8 +341,8 @@ export function AddBatchDialog({
             </div>
           </div>
 
-          {/* Category & Status Row */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Category, Status & Items Row */}
+          <div className="grid grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="category" className="text-xs font-medium text-muted-foreground">
                 Category <span className="text-destructive">*</span>
@@ -285,7 +356,7 @@ export function AddBatchDialog({
                   <SelectValue placeholder="Select category" />
                 </SelectTrigger>
                 <SelectContent>
-                  {categories.map((cat) => (
+                  {categories?.map((cat) => (
                     <SelectItem key={cat} value={cat}>
                       {cat}
                     </SelectItem>
@@ -318,6 +389,32 @@ export function AddBatchDialog({
                       </SelectItem>
                     );
                   })}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Items — the three fixed product types, mirroring
+                /shop/glasses, /shop/frame and /shop/spectacles. Picking one
+                decides which of those pages this batch's product shows up
+                on, and which of Colour / Coated apply to it. */}
+            <div className="space-y-1.5">
+              <Label htmlFor="itemType" className="text-xs font-medium text-muted-foreground">
+                Items <span className="text-destructive">*</span>
+              </Label>
+              <Select
+                value={formData.itemType}
+                onValueChange={handleItemTypeChange}
+                disabled={isSubmitting}
+              >
+                <SelectTrigger id="itemType" className="h-9 min-w-0 w-full">
+                  <SelectValue placeholder="Select item" />
+                </SelectTrigger>
+                <SelectContent>
+                  {PRODUCT_CATEGORIES.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -457,14 +554,14 @@ export function AddBatchDialog({
               </Select>
             </div>
 
-            <div className="space-y-1.5">
+            <div className={cn("space-y-1.5", isColorMuted && "pointer-events-none opacity-50")}>
               <Label htmlFor="color" className="text-xs font-medium text-muted-foreground">
-                Color
+                Color {isColorMuted && <span className="italic">(n/a for Glasses)</span>}
               </Label>
               <Select
                 value={formData.color}
                 onValueChange={(value) => handleChange("color", value)}
-                disabled={isSubmitting}
+                disabled={isSubmitting || isColorMuted}
               >
                 <SelectTrigger id="color" className="h-9 min-w-0 w-full">
                   <SelectValue placeholder="Select" />
@@ -482,14 +579,14 @@ export function AddBatchDialog({
 
           {/* Coated & Storage Location - 2 Column Row */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
+            <div className={cn("space-y-1.5", isCoatedMuted && "pointer-events-none opacity-50")}>
               <Label htmlFor="coated" className="text-xs font-medium text-muted-foreground">
-                Coated
+                Coated {isCoatedMuted && <span className="italic">(n/a for Frame)</span>}
               </Label>
               <Select
                 value={formData.coated}
                 onValueChange={(value) => handleChange("coated", value)}
-                disabled={isSubmitting}
+                disabled={isSubmitting || isCoatedMuted}
               >
                 <SelectTrigger id="coated" className="h-9 min-w-0 w-full">
                   <SelectValue placeholder="Select" />

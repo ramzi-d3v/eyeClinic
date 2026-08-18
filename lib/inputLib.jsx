@@ -1,11 +1,11 @@
 // lib/inputLib.jsx
 //
 // The Inputs page's master data: units, categories, colors, brands, suppliers,
-// coatings. Each is a Firestore subcollection at inputs/{category}/items, read
-// through the shared browser cache in context/app-data-context.jsx — so every
-// category is fetched at most once per tab. RailLinksProvider (mounted in
-// app/layout.js) kicks off all six fetches up front; useInputs() below is what
-// components actually read from and write through.
+// coatings, forms. Each is a Firestore subcollection at inputs/{category}/items,
+// read through the shared browser cache in context/app-data-context.jsx — so
+// every category is fetched at most once per tab. RailLinksProvider (mounted
+// in app/layout.js) kicks off all seven fetches up front; useInputs() below is
+// what components actually read from and write through.
 "use client";
 
 import * as React from "react";
@@ -18,6 +18,7 @@ export const INPUTS = [
   "brands",
   "suppliers",
   "coatings",
+  "forms",
 ];
 
 function emptyGroups() {
@@ -90,6 +91,7 @@ export function useInputs() {
       brands: groups.brands.map((i) => i.value),
       suppliers: groups.suppliers.map((i) => i.value),
       coatings: groups.coatings.map((i) => i.value),
+      forms: groups.forms.map((i) => i.value),
       // Full {id, value} entries for the Inputs page
       groups,
       loading,

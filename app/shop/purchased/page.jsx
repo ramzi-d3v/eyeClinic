@@ -1,8 +1,7 @@
 import { AuthGuard } from "@/components/appshell/auth-guard";
 import { RequireAdmin } from "@/components/appshell/require-admin";
 import { AppShell } from "@/components/appshell/app-shell";
-import { PurchaseOrdersHeader } from "@/components/inventory/purchase-orders-header";
-import { PurchaseOrdersTable } from "@/components/inventory/purchase-orders-table";
+import { SalesTable } from "@/components/inventory/sales-table";
 
 export default function PurchasedPage() {
 	return (
@@ -11,14 +10,12 @@ export default function PurchasedPage() {
 				<AppShell>
 					<div className="flex flex-col gap-6">
 						<div>
-							<h1 className="text-3xl font-bold">Purchased</h1>
+							<h1 className="text-3xl font-bold title-gradient">Purchased</h1>
 							<p className="text-muted-foreground">
-								Orders placed with suppliers — track status, cost, expected delivery and how much
-								has sold.
+								Everything customers have bought — what sold, when, how many and for how much.
 							</p>
 						</div>
-						<PurchaseOrdersHeader />
-						<PurchaseOrdersTable />
+						<SalesTable />
 					</div>
 				</AppShell>
 			</RequireAdmin>

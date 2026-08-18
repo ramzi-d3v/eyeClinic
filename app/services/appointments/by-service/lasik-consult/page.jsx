@@ -8,7 +8,7 @@ export default function LasikConsultAppointmentsPage() {
 			<AppShell>
 				<div className="flex flex-col gap-6">
 					<div>
-						<h1 className="text-3xl font-bold">LASIK consult</h1>
+						<h1 className="text-3xl font-bold title-gradient">LASIK consult</h1>
 						<p className="text-muted-foreground">Appointments booked for a LASIK consultation.</p>
 					</div>
 					<AppointmentsTable serviceFilter="LASIK consult" />

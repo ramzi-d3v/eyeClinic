@@ -4,7 +4,7 @@ import * as React from "react";
 import { Package, Tag, AlertTriangle, DollarSign } from "lucide-react";
 
 import { useInventory, getStockStatus } from "@/lib/inventory-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 import { formatMoney } from "@/lib/utils";
 
 /**
@@ -34,14 +34,14 @@ export function CategoryInventoryHeader({ category, label }) {
 	}, [items]);
 
 	return (
-		<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+		<StatCardDeck>
 			<StatCard
 				icon={Package}
 				iconColor="#2F6FE0"
 				iconBg="#DCE9FB"
 				cardBg="#EEF4FD"
 				label={`${label} in stock`}
-				sublabel={`${items.length} SKUs`}
+				sublabel={`${items.length} products`}
 				value={stats.totalUnits.toLocaleString()}
 				trendColor="#2F6FE0"
 				trendData={[10, 14, 12, 18, 15, 22, 19, stats.totalUnits || 1]}
@@ -57,7 +57,7 @@ export function CategoryInventoryHeader({ category, label }) {
 				iconBg="#CDEFE1"
 				cardBg="#EAF7F2"
 				label="Average price"
-				sublabel={`Across all ${label.toLowerCase()} SKUs`}
+				sublabel={`Across all ${label.toLowerCase()} products`}
 				value={formatMoney(stats.avgPrice, { decimals: 2 })}
 				trendColor="#0F6E56"
 				trendData={[14, 16, 15, 18, 17, 20, 19, 22]}
@@ -89,6 +89,6 @@ export function CategoryInventoryHeader({ category, label }) {
 				trendData={[4, 5, 5, 6, 6, 7, 7, 8]}
 				footerStats={[]}
 			/>
-		</div>
+		</StatCardDeck>
 	);
 }

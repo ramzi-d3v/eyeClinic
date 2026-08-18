@@ -11,7 +11,7 @@ export default function StoragePage() {
 				<AppShell>
 					<div className="flex flex-col gap-6">
 						<div>
-							<h1 className="text-3xl font-bold">Storage</h1>
+							<h1 className="text-3xl font-bold title-gradient">Storage</h1>
 							<p className="text-muted-foreground">
 								Register the rooms and shelves batches can be assigned to.
 							</p>

@@ -11,7 +11,7 @@ export default function DefectsPage() {
 				<AppShell>
 					<div className="flex flex-col gap-6">
 						<div>
-							<h1 className="text-3xl font-bold">Defects Management</h1>
+							<h1 className="text-3xl font-bold title-gradient">Defects Management</h1>
 							<p className="text-muted-foreground">
 								Track and manage product defects reported from inventory.
 							</p>

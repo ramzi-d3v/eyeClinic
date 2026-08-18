@@ -2,6 +2,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   IconPlus,
@@ -12,13 +13,17 @@ import {
   IconBuildingStore,
   IconTruck,
   IconDroplet,
+  IconPill,
   IconLoader2,
 } from "@tabler/icons-react";
 import { useInputs } from "@/lib/inputLib";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-const SECTIONS = [
+// Exported so the Inputs sidebar (inputs-catalog-shared.jsx) can build its
+// folder tree and tags from this exact same list — one source of truth for
+// "what sections does this page have".
+export const SECTIONS = [
   {
     key: "units",
     title: "Units",
@@ -54,6 +59,12 @@ const SECTIONS = [
     title: "Coatings",
     description: "Lens treatments available when adding a product.",
     icon: IconDroplet,
+  },
+  {
+    key: "forms",
+    title: "Forms",
+    description: "Dosage forms offered when registering a medication batch — tablet, capsule, syrup, drops…",
+    icon: IconPill,
   },
 ];
 
@@ -171,7 +182,18 @@ function SectionCard({ section, count, active, onSelect }) {
 
 export function InputManager() {
   const { groups, loading, addItem, removeItem } = useInputs();
-  const [activeKey, setActiveKey] = React.useState(SECTIONS[0].key);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // The active section lives in the URL (?section=units) rather than local
+  // state, so a link from the Inputs sidebar — or a bookmark, or the back
+  // button — lands directly on that section instead of always opening the
+  // first one.
+  const sectionParam = searchParams.get("section");
+  const activeKey = SECTIONS.some((s) => s.key === sectionParam) ? sectionParam : SECTIONS[0].key;
+  const setActiveKey = (key) => {
+    router.push(`/shop/inputs?section=${key}`, { scroll: false });
+  };
 
   const active = SECTIONS.find((s) => s.key === activeKey) ?? SECTIONS[0];
   const items = groups[active.key] ?? [];

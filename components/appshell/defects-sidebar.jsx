@@ -1,9 +1,12 @@
+"use client";
+
 import { AppSidebar } from "@/components/appshell/app-sidebar";
-import { defectsCatalogTree, catalogTags } from "@/components/appshell/shop-catalog-shared";
+import { defectsCatalogTree, useDefectsCatalogTags } from "@/components/appshell/shop-catalog-shared";
 
 // The Defects Management dashboard's sidebar
 export function DefectsSidebar() {
+	const tags = useDefectsCatalogTags();
 	return (
-		<AppSidebar nodes={defectsCatalogTree} tags={catalogTags} title="Defects" />
+		<AppSidebar nodes={defectsCatalogTree} tags={tags} title="Defects" />
 	);
 }

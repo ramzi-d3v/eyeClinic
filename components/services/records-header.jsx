@@ -4,7 +4,7 @@ import * as React from "react";
 import { Users, CalendarClock, Contact, ShieldAlert } from "lucide-react";
 
 import { useServices } from "@/lib/services-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 
 function isThisMonth(dateStr) {
 	if (!dateStr) return false;
@@ -24,7 +24,7 @@ export function RecordsHeader() {
 	}, [patients]);
 
 	return (
-		<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+		<StatCardDeck>
 			<StatCard
 				icon={Users}
 				iconColor="#2F6FE0"
@@ -76,6 +76,6 @@ export function RecordsHeader() {
 				trendData={[0, 1, 0, 1, 1, 1, 0, stats.withAllergies || 0]}
 				footerStats={[]}
 			/>
-		</div>
+		</StatCardDeck>
 	);
 }

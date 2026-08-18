@@ -8,7 +8,7 @@ export default function EyeExamAppointmentsPage() {
 			<AppShell>
 				<div className="flex flex-col gap-6">
 					<div>
-						<h1 className="text-3xl font-bold">Eye exam</h1>
+						<h1 className="text-3xl font-bold title-gradient">Eye exam</h1>
 						<p className="text-muted-foreground">Appointments booked for an eye exam.</p>
 					</div>
 					<AppointmentsTable serviceFilter="Eye exam" />

@@ -35,6 +35,7 @@ import { toast } from "sonner";
 
 import { useMedicationBatches, getExpiryStatus } from "@/lib/medication-batches-store";
 import { usePurchaseOrders } from "@/lib/purchase-orders-store";
+import { useSales } from "@/lib/sales-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -171,16 +172,28 @@ function groupByDrug(batches) {
 }
 
 // A merged group is backed by several received batches — spending `qty`
-// against it walks them in order, taking whatever each still has, so the
-// per-batch records underneath stay accurate instead of one batch going
-// negative while a sibling batch sits untouched.
+// against it walks them oldest-expiry-first, taking whatever each still
+// has, so the per-batch records underneath stay accurate instead of one
+// batch going negative while a sibling batch sits untouched.
+//
+// `group.batches` comes straight from the store, which is fetched newest
+// `createdAt` first — spending in that raw order would sell today's
+// delivery while an earlier batch expiring sooner sits on the shelf
+// untouched. Sorting by expiry here (soonest first, no-expiry-date batches
+// last) is what actually keeps stock from expiring unused.
 function spendAcrossReceivedBatches(group, qty, apply) {
+	const ordered = group.batches
+		.filter((b) => b.status === "Received" && (Number(b.quantity) || 0) > 0)
+		.sort((a, b) => {
+			if (!a.expiryDate) return 1;
+			if (!b.expiryDate) return -1;
+			return a.expiryDate.localeCompare(b.expiryDate);
+		});
+
 	let remaining = qty;
-	for (const b of group.batches) {
+	for (const b of ordered) {
 		if (remaining <= 0) break;
-		if (b.status !== "Received") continue;
 		const available = Number(b.quantity) || 0;
-		if (available <= 0) continue;
 		const take = Math.min(available, remaining);
 		apply(b.id, take);
 		remaining -= take;
@@ -196,6 +209,7 @@ function spendAcrossReceivedBatches(group, qty, apply) {
 function MarkSoldDialog({ group, open, onOpenChange }) {
 	const { markSold } = useMedicationBatches();
 	const { markSoldUnits } = usePurchaseOrders();
+	const { addSale } = useSales();
 	const [qty, setQty] = React.useState(1);
 
 	function handleOpenChange(next) {
@@ -229,7 +243,38 @@ function MarkSoldDialog({ group, open, onOpenChange }) {
 				failed = true;
 			}
 		}
-		if (sold > 0) toast.success(`${sold} × ${group.drugName} marked sold`);
+		// The sale itself, logged as its own record for the Purchased page.
+		// Only what actually came off stock is recorded, so a partial
+		// failure above never books units that didn't move.
+		if (sold > 0) {
+			// `group.batches[0]` is just whichever batch happened to load
+			// first — not necessarily one this sale touched. The batch(es) the
+			// sale actually drew from are exactly the ids in `plan`.
+			const touchedBatches = plan
+				.map(({ id }) => group.batches.find((b) => b.id === id))
+				.filter(Boolean);
+			const primaryBatch = touchedBatches[0];
+			const batchNumberLabel =
+				touchedBatches.length > 1
+					? `${primaryBatch?.batchNumber || "—"} +${touchedBatches.length - 1} more`
+					: primaryBatch?.batchNumber || "";
+
+			await addSale({
+				itemName: [group.drugName, group.dosage].filter(Boolean).join(" "),
+				brand: group.form || "",
+				category: "Medication",
+				// Medication doesn't have the optical side's dynamic category
+				// concept (it has Form/Dosage instead) — left blank rather than
+				// mislabeled, so the Sales page shows "—" instead of a guess.
+				productCategory: "",
+				quantity: sold,
+				unit: group.unit || "",
+				unitPrice: Number(group.price) || 0,
+				batchId: primaryBatch?.id || null,
+				batchNumber: batchNumberLabel,
+			});
+			toast.success(`${sold} × ${group.drugName} marked sold`);
+		}
 		if (failed) toast.error("Some units couldn't be updated — try again.");
 		handleOpenChange(false);
 	}
@@ -238,7 +283,10 @@ function MarkSoldDialog({ group, open, onOpenChange }) {
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogContent className="sm:max-w-sm">
 				<DialogHeader>
-					<DialogTitle>Mark sold</DialogTitle>
+					<DialogTitle className="flex items-center gap-2">
+						<IconShoppingCart className="size-5 text-primary" />
+						Mark sold
+					</DialogTitle>
 					<DialogDescription>
 						Records the sale and removes these units from stock for {group.drugName}.
 					</DialogDescription>
@@ -507,6 +555,7 @@ export function MedicationStockTable() {
 		setSellGroup(group);
 		setSellOpen(true);
 	}, []);
+
 
 	const columns = React.useMemo(
 		() =>

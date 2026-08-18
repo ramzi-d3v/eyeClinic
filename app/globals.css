@@ -7,9 +7,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-source-sans);
+  --font-sans: var(--font-inter);
   --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-lora);
+  --font-heading: var(--font-plus-jakarta-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -129,6 +129,27 @@
   --chart-scale-04: oklch(0.68 0.02 106);
   --chart-scale-05: oklch(0.55 0.025 106);
   --chart-scale-pattern-color: oklch(0.96 0.005 106);
+
+  /* StatCard tones. Each tone is a surface + an accent that tints the card's
+     generated watermark; both flip under .dark below, so the cards follow the
+     theme instead of staying pastel on a dark page. */
+  --stat-mark-opacity: 0.34;
+  /* The business picker's two cards are far larger than a stat tile and the
+     mark is the point of them, not background texture — so it carries its
+     own, stronger opacity rather than reusing the tile value above. */
+  --business-mark-opacity: 0.4;
+  --stat-blue-surface: #eef4fd;
+  --stat-blue-accent: #2f6fe0;
+  --stat-green-surface: #eaf7f2;
+  --stat-green-accent: #0f6e56;
+  --stat-amber-surface: #fdf1e7;
+  --stat-amber-accent: #d9822b;
+  --stat-red-surface: #fdf0ef;
+  --stat-red-accent: #c0392b;
+  --stat-violet-surface: #f3f1fe;
+  --stat-violet-accent: #5b4fcf;
+  --stat-orchid-surface: #f6effc;
+  --stat-orchid-accent: #8e44ad;
 }
 
 .dark {
@@ -182,6 +203,35 @@
   --chart-scale-04: oklch(0.58 0.06 270);
   --chart-scale-05: oklch(0.68 0.07 270);
   --chart-scale-pattern-color: oklch(0.145 0 0);
+
+  /* Dark counterparts: surfaces sit just above --card (0.205) with a hint of
+     the tone's hue; accents lift well above them so the watermark and text
+     stay legible. */
+  --stat-mark-opacity: 0.28;
+  --business-mark-opacity: 0.34;
+  --stat-blue-surface: oklch(0.253 0.036 255);
+  --stat-blue-accent: oklch(0.72 0.142 255);
+  --stat-green-surface: oklch(0.251 0.034 168);
+  --stat-green-accent: oklch(0.727 0.132 168);
+  --stat-amber-surface: oklch(0.256 0.036 66);
+  --stat-amber-accent: oklch(0.785 0.128 66);
+  --stat-red-surface: oklch(0.254 0.038 25);
+  --stat-red-accent: oklch(0.705 0.152 25);
+  --stat-violet-surface: oklch(0.256 0.04 292);
+  --stat-violet-accent: oklch(0.725 0.145 292);
+  --stat-orchid-surface: oklch(0.258 0.042 312);
+  --stat-orchid-accent: oklch(0.735 0.142 312);
+}
+
+/* On a phone the business cards stack full-width and the copy wraps across
+   most of them, so it runs right through the mark instead of sitting beside
+   it. Pulling the mark back is what keeps the description readable there.
+   Both selectors are listed so this beats the `.dark` value above too. */
+@media (max-width: 640px) {
+  :root,
+  .dark {
+    --business-mark-opacity: 0.2;
+  }
 }
 
 /* Decorative stack of shapes in the corner of each stat card. */
@@ -247,6 +297,22 @@
   bottom: 0;
 }
 
+/* Big page titles: a slight-gray wash that resolves into the full foreground
+   toward the bottom-right. Built from theme tokens (mixed against the page
+   background rather than transparency) so it reads as grey→black in light
+   mode and grey→white in dark, instead of just fading out. */
+.title-gradient {
+  background-image: linear-gradient(
+    to bottom right,
+    color-mix(in oklab, var(--foreground) 45%, var(--background)) 0%,
+    color-mix(in oklab, var(--foreground) 72%, var(--background)) 45%,
+    var(--foreground) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -256,5 +322,11 @@
   }
   html {
     @apply font-sans;
+  }
+  /* Every heading gets the distinct heading font automatically — titles
+     read as titles everywhere, not just where a component remembers to add
+     font-heading by hand. */
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-heading;
   }
 }

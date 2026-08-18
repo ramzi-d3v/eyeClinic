@@ -27,9 +27,10 @@ import {
 	IconChevronRight,
 	IconChevronsLeft,
 	IconChevronsRight,
-	IconDotsVertical,
 	IconDownload,
+	IconFileText,
 	IconGripVertical,
+	IconPencil,
 	IconPlus,
 	IconSearch,
 	IconTrash,
@@ -65,12 +66,6 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -185,118 +180,144 @@ function DraggableRow({ row }) {
 	);
 }
 
-function AddPatientDialog() {
-	const { addPatient } = useServices();
-	const [open, setOpen] = React.useState(false);
+/**
+ * PatientDialog
+ * One form for both adding and editing a record, and it carries every field
+ * the table renders — name, phone, DOB, last visit and allergies — so what
+ * you can see in a row is what you can edit here.
+ *
+ * Pass a `patient` to edit it in place; omit it to create a new record.
+ * Open state is controlled when `open`/`onOpenChange` are supplied (the row
+ * edit button does that), otherwise it manages itself behind `trigger`.
+ */
+function PatientDialog({ patient = null, trigger, open: openProp, onOpenChange: onOpenChangeProp }) {
+	const { addPatient, updatePatient } = useServices();
+	const isControlled = openProp !== undefined;
+	const [internalOpen, setInternalOpen] = React.useState(false);
+	const open = isControlled ? openProp : internalOpen;
+	const setOpen = isControlled ? onOpenChangeProp : setInternalOpen;
+	const [isSubmitting, setIsSubmitting] = React.useState(false);
+	const isEditing = !!patient;
 
-	function handleSubmit(e) {
+	async function handleSubmit(e) {
 		e.preventDefault();
 		const form = new FormData(e.currentTarget);
 		const get = (k, fallback = "") => form.get(k) || fallback;
-		addPatient({
+
+		const entry = {
 			name: get("name", "Unnamed patient"),
 			dob: get("dob"),
 			phone: get("phone"),
 			lastVisit: get("lastVisit", new Date().toISOString().slice(0, 10)),
-			sphereRight: get("sphereRight"),
-			sphereLeft: get("sphereLeft"),
-			cylinderRight: get("cylinderRight"),
-			cylinderLeft: get("cylinderLeft"),
-			axisRight: get("axisRight"),
-			axisLeft: get("axisLeft"),
-			pd: get("pd"),
-			allergies: get("allergies", "None known"),
+			allergies: get("allergies"),
 			notes: get("notes"),
-		});
-		toast.success(`${get("name", "Patient")} added to records`);
-		setOpen(false);
-		e.currentTarget.reset();
+		};
+
+		setIsSubmitting(true);
+		try {
+			const { didSucceed } = isEditing
+				? await updatePatient(patient.id, entry)
+				: await addPatient(entry);
+			if (didSucceed) {
+				toast.success(isEditing ? `${entry.name} updated` : `${entry.name} added to records`);
+				setOpen(false);
+			} else {
+				toast.error(
+					isEditing ? "Failed to update record. Please try again." : "Failed to add patient record. Please try again."
+				);
+			}
+		} catch (error) {
+			console.error("Error saving patient:", error);
+			toast.error("An error occurred. Please try again.");
+		} finally {
+			setIsSubmitting(false);
+		}
 	}
+
+	// A row's edit button drives this dialog through the controlled `open`
+	// prop, so there's no element here to host a trigger.
+	const showTrigger = trigger !== null;
 
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
-			<DialogTrigger
-				render={
-					<Button size="sm">
-						<IconPlus />
-						<span className="hidden lg:inline">Add patient</span>
-					</Button>
-				}
-			/>
+			{showTrigger && (
+				<DialogTrigger
+					render={
+						trigger ?? (
+							<Button size="sm" className="h-9 gap-1.5 px-3">
+								<IconPlus />
+								<span className="hidden lg:inline">Add patient</span>
+							</Button>
+						)
+					}
+				/>
+			)}
 			<DialogContent className="flex max-h-[90vh] flex-col gap-0 p-0 sm:max-w-lg">
 				<DialogHeader className="gap-1 px-6 pt-6">
-					<DialogTitle>New patient record</DialogTitle>
-					<DialogDescription>Basic details and current prescription.</DialogDescription>
+					<DialogTitle className="flex items-center gap-2">
+						<IconFileText className="size-5 text-primary" />
+						{isEditing ? "Edit patient record" : "New patient record"}
+					</DialogTitle>
+					<DialogDescription>
+						{isEditing
+							? `Update the details for ${patient.name}.`
+							: "Contact details, visit history and clinical notes."}
+					</DialogDescription>
 				</DialogHeader>
 				<ScrollArea className="flex-1 px-6">
 					<form id="patient-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-4">
 						<div className="grid grid-cols-2 gap-4">
 							<div className="flex flex-col gap-3">
 								<Label htmlFor="name">Full name</Label>
-								<Input id="name" name="name" placeholder="Maria Gonzalez" required />
+								<Input id="name" name="name" placeholder="Maria Gonzalez" defaultValue={patient?.name} required />
 							</div>
 							<div className="flex flex-col gap-3">
 								<Label htmlFor="dob">Date of birth</Label>
-								<Input id="dob" name="dob" type="date" />
+								<Input id="dob" name="dob" type="date" defaultValue={patient?.dob} />
 							</div>
 						</div>
 						<div className="grid grid-cols-2 gap-4">
 							<div className="flex flex-col gap-3">
 								<Label htmlFor="phone">Phone</Label>
-								<Input id="phone" name="phone" placeholder="340-555-0114" />
+								<Input id="phone" name="phone" placeholder="340-555-0114" defaultValue={patient?.phone} />
 							</div>
 							<div className="flex flex-col gap-3">
 								<Label htmlFor="lastVisit">Last visit</Label>
-								<Input id="lastVisit" name="lastVisit" type="date" defaultValue={new Date().toISOString().slice(0, 10)} />
+								<Input
+									id="lastVisit"
+									name="lastVisit"
+									type="date"
+									defaultValue={patient?.lastVisit || new Date().toISOString().slice(0, 10)}
+								/>
 							</div>
 						</div>
-						<div className="rounded-lg border p-3">
-							<p className="mb-3 text-xs font-medium text-muted-foreground">Current prescription</p>
-							<div className="grid grid-cols-3 gap-4">
-								<div className="flex flex-col gap-3">
-									<Label htmlFor="sphereRight">SPH — right</Label>
-									<Input id="sphereRight" name="sphereRight" placeholder="-1.75" />
-								</div>
-								<div className="flex flex-col gap-3">
-									<Label htmlFor="cylinderRight">CYL — right</Label>
-									<Input id="cylinderRight" name="cylinderRight" placeholder="-0.50" />
-								</div>
-								<div className="flex flex-col gap-3">
-									<Label htmlFor="axisRight">Axis — right</Label>
-									<Input id="axisRight" name="axisRight" type="number" min="0" max="180" placeholder="95" />
-								</div>
-								<div className="flex flex-col gap-3">
-									<Label htmlFor="sphereLeft">SPH — left</Label>
-									<Input id="sphereLeft" name="sphereLeft" placeholder="-1.50" />
-								</div>
-								<div className="flex flex-col gap-3">
-									<Label htmlFor="cylinderLeft">CYL — left</Label>
-									<Input id="cylinderLeft" name="cylinderLeft" placeholder="-0.25" />
-								</div>
-								<div className="flex flex-col gap-3">
-									<Label htmlFor="axisLeft">Axis — left</Label>
-									<Input id="axisLeft" name="axisLeft" type="number" min="0" max="180" placeholder="80" />
-								</div>
-							</div>
-							<div className="mt-4 flex flex-col gap-3">
-								<Label htmlFor="pd">PD (mm)</Label>
-								<Input id="pd" name="pd" type="number" placeholder="62" className="w-32" />
-							</div>
-						</div>
+
 						<div className="flex flex-col gap-3">
 							<Label htmlFor="allergies">Allergies</Label>
-							<Input id="allergies" name="allergies" placeholder="None known" />
+							<Input
+								id="allergies"
+								name="allergies"
+								placeholder="None known"
+								defaultValue={patient?.allergies}
+							/>
 						</div>
+
 						<div className="flex flex-col gap-3">
 							<Label htmlFor="notes">Clinical notes</Label>
-							<Textarea id="notes" name="notes" placeholder="Optional notes" />
+							<Textarea
+								id="notes"
+								name="notes"
+								placeholder="Optional clinical notes or medical history"
+								rows={4}
+								defaultValue={patient?.notes}
+							/>
 						</div>
 					</form>
 				</ScrollArea>
 				<DialogFooter className="bg-transparent px-6 pb-8">
 					<DialogClose render={<Button variant="outline">Cancel</Button>} />
-					<Button type="submit" form="patient-form">
-						Save record
+					<Button type="submit" form="patient-form" disabled={isSubmitting}>
+						{isSubmitting ? "Saving…" : isEditing ? "Save changes" : "Save record"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -304,7 +325,7 @@ function AddPatientDialog() {
 	);
 }
 
-function buildColumns({ onDelete }) {
+function buildColumns({ onEdit, onDelete }) {
 	return columnHelper.columns([
 		columnHelper.display({
 			id: "drag",
@@ -357,22 +378,6 @@ function buildColumns({ onDelete }) {
 			cell: ({ row }) => <span className="text-muted-foreground">{row.original.lastVisit || "—"}</span>,
 		}),
 		columnHelper.display({
-			id: "rx",
-			header: "Rx (SPH R / L)",
-			cell: ({ row }) => {
-				const p = row.original;
-				return (
-					<span className="text-muted-foreground">
-						{p.sphereRight || p.sphereLeft ? `${p.sphereRight || "—"} / ${p.sphereLeft || "—"}` : "—"}
-					</span>
-				);
-			},
-		}),
-		columnHelper.accessor("pd", {
-			header: "PD",
-			cell: ({ row }) => <span className="text-muted-foreground">{row.original.pd || "—"}</span>,
-		}),
-		columnHelper.display({
 			id: "allergies",
 			header: "Allergies",
 			cell: ({ row }) =>
@@ -388,30 +393,32 @@ function buildColumns({ onDelete }) {
 		columnHelper.display({
 			id: "actions",
 			header: () => <div className="text-right">Actions</div>,
+			// Both actions sit in the row as their own icon buttons — nothing is
+			// hidden behind an overflow menu.
 			cell: ({ row }) => {
 				const p = row.original;
 				return (
-					<div className="flex items-center justify-end">
-						<DropdownMenu>
-							<DropdownMenuTrigger
-								render={
-									<Button
-										variant="ghost"
-										size="icon"
-										className="size-7 text-muted-foreground data-[state=open]:bg-muted"
-									>
-										<IconDotsVertical className="size-4" />
-										<span className="sr-only">Open menu</span>
-									</Button>
-								}
-							/>
-							<DropdownMenuContent align="end" className="w-40">
-								<DropdownMenuItem variant="destructive" onClick={() => onDelete(p)}>
-									<IconTrash className="size-4" />
-									Delete
-								</DropdownMenuItem>
-							</DropdownMenuContent>
-						</DropdownMenu>
+					<div className="flex items-center justify-end gap-1">
+						<Button
+							variant="ghost"
+							size="icon"
+							className="size-7 text-muted-foreground hover:text-foreground"
+							onClick={() => onEdit(p)}
+							title={`Edit ${p.name}`}
+						>
+							<IconPencil className="size-4" />
+							<span className="sr-only">Edit record</span>
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="size-7 text-muted-foreground hover:text-destructive"
+							onClick={() => onDelete(p)}
+							title={`Delete ${p.name}`}
+						>
+							<IconTrash className="size-4" />
+							<span className="sr-only">Delete record</span>
+						</Button>
 					</div>
 				);
 			},
@@ -449,6 +456,9 @@ export function RecordsTable() {
 		setPagination((p) => ({ ...p, pageIndex: 0 }));
 	}, []);
 
+	const [editingPatient, setEditingPatient] = React.useState(null);
+	const [editOpen, setEditOpen] = React.useState(false);
+
 	const handleDelete = React.useCallback(
 		(p) => {
 			removePatient(p.id);
@@ -457,7 +467,15 @@ export function RecordsTable() {
 		[removePatient]
 	);
 
-	const columns = React.useMemo(() => buildColumns({ onDelete: handleDelete }), [handleDelete]);
+	const handleEdit = React.useCallback((p) => {
+		setEditingPatient(p);
+		setEditOpen(true);
+	}, []);
+
+	const columns = React.useMemo(
+		() => buildColumns({ onEdit: handleEdit, onDelete: handleDelete }),
+		[handleEdit, handleDelete]
+	);
 
 	const dateRange = React.useMemo(() => rangeFor(filters.dateRange), [filters.dateRange]);
 
@@ -526,15 +544,12 @@ export function RecordsTable() {
 	});
 
 	const handleExport = React.useCallback(() => {
-		const headers = ["Patient", "DOB", "Phone", "Last visit", "SPH R", "SPH L", "PD", "Allergies", "Notes"];
+		const headers = ["Patient", "DOB", "Phone", "Last visit", "Allergies", "Notes"];
 		const rows = filtered.map((p) => [
 			p.name,
 			p.dob ?? "",
 			p.phone ?? "",
 			p.lastVisit ?? "",
-			p.sphereRight ?? "",
-			p.sphereLeft ?? "",
-			p.pd ?? "",
 			p.allergies ?? "",
 			p.notes ?? "",
 		]);
@@ -641,7 +656,7 @@ export function RecordsTable() {
 							<IconAdjustmentsHorizontal className="size-3.5" />
 							Filter
 						</Button>
-						<AddPatientDialog />
+						<PatientDialog />
 					</div>
 				</div>
 
@@ -838,6 +853,16 @@ export function RecordsTable() {
 					</div>
 				</div>
 			</div>
+
+			{/* Row "edit" button drives this one through controlled open state,
+			    so it renders no trigger of its own. */}
+			<PatientDialog
+				key={editingPatient?.id ?? "none"}
+				patient={editingPatient}
+				trigger={null}
+				open={editOpen}
+				onOpenChange={setEditOpen}
+			/>
 		</div>
 	);
 }

@@ -8,7 +8,7 @@ export default function PediatricExamAppointmentsPage() {
 			<AppShell>
 				<div className="flex flex-col gap-6">
 					<div>
-						<h1 className="text-3xl font-bold">Pediatric exam</h1>
+						<h1 className="text-3xl font-bold title-gradient">Pediatric exam</h1>
 						<p className="text-muted-foreground">Appointments booked for a pediatric eye exam.</p>
 					</div>
 					<AppointmentsTable serviceFilter="Pediatric exam" />

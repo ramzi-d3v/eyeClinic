@@ -17,19 +17,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ConfirmationDialog } from "@/components/appshell/confirmation-dialog";
 import { useAuth } from "@/context/auth-context";
-import { useToast } from "@/context/toast-context";
+import { toast } from "sonner";
 import {
 	getActiveBusiness,
 	clearActiveBusiness,
 	setActiveBusiness,
 } from "@/components/appshell/active-business";
 import { businesses } from "@/components/appshell/business-shared";
-import { UserIcon, BellIcon, CommandIcon, LifeBuoyIcon, GraduationCapIcon, CreditCardIcon, LogOutIcon, ArrowLeftRightIcon } from "lucide-react";
+import { UserIcon, LogOutIcon, ArrowLeftRightIcon, LoaderCircleIcon, ShieldCheckIcon } from "lucide-react";
 
 export function NavUser() {
 	const { authUser, signOut } = useAuth();
 	const router = useRouter();
-	const { addToast } = useToast();
 
 	const name = authUser?.name || authUser?.email || "Account";
 	const email = authUser?.email || "";
@@ -40,6 +39,7 @@ export function NavUser() {
 	const [isSwitching, setIsSwitching] = React.useState(false);
 	const [showConfirm, setShowConfirm] = React.useState(false);
 	const [nextBusiness, setNextBusiness] = React.useState(null);
+	const [isSigningOut, setIsSigningOut] = React.useState(false);
 	React.useEffect(() => setActive(getActiveBusiness()), []);
 
 	const handleSwitchBusiness = () => {
@@ -52,24 +52,41 @@ export function NavUser() {
 	};
 
 	const handleConfirmSwitch = () => {
-		if (nextBusiness) {
-			setIsSwitching(true);
-			setActiveBusiness(nextBusiness.title);
+		if (!nextBusiness) return;
+		const target = nextBusiness;
 
-			// Show toast immediately
-			addToast(`Switched to ${nextBusiness.title}`, { type: "success" });
+		setIsSwitching(true);
+		setActiveBusiness(target.title);
 
-			// Delay to allow the fade-out transition to play before navigating
-			setTimeout(() => {
-				router.push(nextBusiness.href);
-			}, 600);
-		}
+		// The toast tracks the switch rather than claiming it already happened:
+		// it stays in its loading state until the new dashboard is actually
+		// being navigated to.
+		toast.promise(
+			new Promise((resolve) => {
+				// Brief hold so the fade-out transition plays before we navigate.
+				setTimeout(() => {
+					router.push(target.href);
+					resolve();
+				}, 550);
+			}),
+			{
+				loading: `Switching to ${target.title}…`,
+				success: `You're now in ${target.title}`,
+				error: "Couldn't switch dashboards",
+			}
+		);
 	};
 
 	const handleLogOut = async () => {
+		setIsSigningOut(true);
 		clearActiveBusiness();
-		await signOut();
-		router.replace("/login");
+		try {
+			await signOut();
+			router.replace("/login");
+		} catch {
+			setIsSigningOut(false);
+			toast.error("Couldn't sign you out — try again.");
+		}
 	};
 
 	return (
@@ -106,21 +123,40 @@ export function NavUser() {
 							</div>
 							<DropdownMenuItem
                                 className="cursor-pointer"
+                                disabled={isSwitching}
                                 onClick={handleSwitchBusiness}>
-								<ArrowLeftRightIcon />
-								<span className="flex-1">Switch business</span>
-								{activeBusiness && (
+								{isSwitching ? (
+									<LoaderCircleIcon className="animate-spin" />
+								) : (
+									<ArrowLeftRightIcon />
+								)}
+								<span className="flex-1">
+									{isSwitching ? "Switching…" : "Switch business"}
+								</span>
+								{activeBusiness && !isSwitching && (
 									<span className="text-muted-foreground text-xs">
 										{activeBusiness}
 									</span>
 								)}
 							</DropdownMenuItem>
 						</DropdownMenuGroup>
+						<DropdownMenuGroup>
+							<div
+                                className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">
+								Administration
+							</div>
+							<DropdownMenuItem
+                                className="cursor-pointer"
+                                onClick={() => router.push("/admin/users")}>
+								<ShieldCheckIcon />
+								User Permissions
+							</DropdownMenuItem>
+						</DropdownMenuGroup>
 					</>
 				)}
 				
 				<DropdownMenuGroup>
-					<DropdownMenuItem>
+					<DropdownMenuItem onClick={() => router.push("/profile")}>
 						<UserIcon />
 						Profile
 					</DropdownMenuItem>
@@ -141,10 +177,15 @@ export function NavUser() {
 				<DropdownMenuGroup>
 					<DropdownMenuItem
                         className="w-full cursor-pointer"
+                        disabled={isSigningOut}
                         onClick={handleLogOut}
                         variant="destructive">
-						<LogOutIcon />
-						Log out
+						{isSigningOut ? (
+							<LoaderCircleIcon className="animate-spin" />
+						) : (
+							<LogOutIcon />
+						)}
+						{isSigningOut ? "Signing out…" : "Log out"}
 					</DropdownMenuItem>
 				</DropdownMenuGroup>
 			</DropdownMenuContent>
@@ -153,10 +194,11 @@ export function NavUser() {
 		<ConfirmationDialog
 			open={showConfirm}
 			onOpenChange={setShowConfirm}
-			title="Switch Dashboard"
-			description={`Are you sure you want to switch to ${nextBusiness?.title}?`}
-			confirmText="Yes, Switch"
-			cancelText="Cancel"
+			title={`Switch to ${nextBusiness?.title ?? "the other dashboard"}?`}
+			description={nextBusiness?.description}
+			confirmText="Switch"
+			cancelText="Stay here"
+			confirmLoading={isSwitching}
 			onConfirm={handleConfirmSwitch}
 			variant="default"
 		/>

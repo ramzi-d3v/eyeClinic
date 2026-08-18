@@ -5,7 +5,7 @@
 // medication-batches-store.jsx). Kept separate from inventory-store.jsx
 // (which still owns items/batches locally) because a defect is its own
 // record with a review workflow — logging one only *reads* the item/batch
-// it's against, denormalizing what it needs (model, SKU, batch number) so
+// it's against, denormalizing what it needs (model, brand, batch number) so
 // the Defects page never has to join back into local state to render.
 
 import * as React from "react";

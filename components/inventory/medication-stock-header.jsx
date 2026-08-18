@@ -4,7 +4,7 @@ import * as React from "react";
 import { Pill, Truck, AlertTriangle, DollarSign } from "lucide-react";
 
 import { useMedicationBatches, getExpiryStatus } from "@/lib/medication-batches-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 import { formatMoney } from "@/lib/utils";
 
 export function MedicationStockHeader() {
@@ -34,7 +34,7 @@ export function MedicationStockHeader() {
 	}, [batches]);
 
 	return (
-		<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+		<StatCardDeck>
 			<StatCard
 				icon={Pill}
 				iconColor="#2F6FE0"
@@ -89,6 +89,6 @@ export function MedicationStockHeader() {
 				trendData={[4, 5, 5, 6, 6, 7, 7, 8]}
 				footerStats={[]}
 			/>
-		</div>
+		</StatCardDeck>
 	);
 }

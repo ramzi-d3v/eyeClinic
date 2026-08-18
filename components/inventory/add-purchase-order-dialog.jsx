@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { IconPlus, IconRefresh } from "@tabler/icons-react";
+import { IconPlus, IconRefresh, IconShoppingBag } from "@tabler/icons-react";
 import { toast } from "sonner";
 
 import { usePurchaseOrders } from "@/lib/purchase-orders-store";
@@ -135,7 +135,10 @@ export function AddPurchaseOrderDialog({
 			)}
 			<DialogContent className="flex max-h-[90vh] flex-col gap-0 p-0 sm:max-w-lg">
 				<DialogHeader className="gap-1 px-6 pt-6">
-					<DialogTitle>{isEditing ? "Edit purchase order" : "Create purchase order"}</DialogTitle>
+					<DialogTitle className="flex items-center gap-2">
+						<IconShoppingBag className="size-5 text-primary" />
+						{isEditing ? "Edit purchase order" : "Create purchase order"}
+					</DialogTitle>
 					<DialogDescription>
 						{isEditing
 							? `Update the details for order ${existingOrder.orderNumber}.`

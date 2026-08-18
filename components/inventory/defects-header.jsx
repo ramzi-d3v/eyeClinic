@@ -5,7 +5,7 @@ import { AlertTriangle, PackageX, TrendingDown, Percent } from "lucide-react";
 
 import { useDefects } from "@/lib/defects-store";
 import { useInventory } from "@/lib/inventory-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 
 export function DefectsHeader() {
 	const { defects } = useDefects();
@@ -29,7 +29,7 @@ export function DefectsHeader() {
 	}, [defects, items]);
 
 	return (
-		<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+		<StatCardDeck>
 			<StatCard
 				icon={AlertTriangle}
 				iconColor="#C0392B"
@@ -84,6 +84,6 @@ export function DefectsHeader() {
 				trendData={[1, 1, 2, 1, 2, 1, 2, 1]}
 				footerStats={[]}
 			/>
-		</div>
+		</StatCardDeck>
 	);
 }

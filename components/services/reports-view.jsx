@@ -6,7 +6,7 @@ import { DollarSign, ShoppingBag, CalendarCheck, TrendingUp } from "lucide-react
 import { useInventory } from "@/lib/inventory-store";
 import { useDefects } from "@/lib/defects-store";
 import { useServices } from "@/lib/services-store";
-import StatCard from "@/components/global/statCard";
+import StatCard, { StatCardDeck } from "@/components/global/statCard";
 import { TopSellersTable } from "@/components/services/top-sellers-table";
 import { AppointmentsByServiceSummary } from "@/components/services/appointments-by-service-summary";
 import { formatMoney } from "@/lib/utils";
@@ -27,14 +27,14 @@ export function ReportsView() {
 
 	return (
 		<div className="flex w-full flex-col gap-6">
-			<div className="w-full grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+			<StatCardDeck>
 				<StatCard
 					icon={DollarSign}
 					iconColor="#0F6E56"
 					iconBg="#CDEFE1"
 					cardBg="#EAF7F2"
 					label="Revenue from sold stock"
-					sublabel="Lifetime, all SKUs"
+					sublabel="Lifetime, all products"
 					value={formatMoney(stats.revenue)}
 					trendColor="#0F6E56"
 					trendData={[4, 6, 5, 8, 7, 9, 8, 10]}
@@ -76,7 +76,7 @@ export function ReportsView() {
 					trendData={[1, 1, 2, 1, 2, 1, 2, stats.defectUnits || 1]}
 					footerStats={[]}
 				/>
-			</div>
+			</StatCardDeck>
 
 			<div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
 				<TopSellersTable limit={5} />

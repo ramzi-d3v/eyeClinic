@@ -10,7 +10,7 @@ export default function RailLinksPage() {
 				<AppShell>
 					<div className="flex flex-col gap-6">
 						<div>
-							<h1 className="text-3xl font-bold">Master Data Management</h1>
+							<h1 className="text-3xl font-bold title-gradient">Master Data Management</h1>
 							<p className="text-muted-foreground">
 								Manage inventory master data including units, categories, colors, and brands. These settings apply across the entire system.
 							</p>

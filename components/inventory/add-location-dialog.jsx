@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { IconPlus } from "@tabler/icons-react";
+import { IconMapPin, IconPlus } from "@tabler/icons-react";
 import { toast } from "sonner";
 
 import { useStorageLocations } from "@/lib/storage-locations-store";
@@ -68,7 +68,7 @@ export function AddLocationDialog({ trigger }) {
 			<DialogTrigger
 				render={
 					trigger ?? (
-						<Button size="sm">
+						<Button size="sm" className="h-9 gap-1.5 px-3">
 							<IconPlus />
 							<span className="hidden lg:inline">New location</span>
 						</Button>
@@ -77,7 +77,10 @@ export function AddLocationDialog({ trigger }) {
 			/>
 			<DialogContent className="sm:max-w-sm">
 				<DialogHeader>
-					<DialogTitle>Add storage location</DialogTitle>
+					<DialogTitle className="flex items-center gap-2">
+						<IconMapPin className="size-5 text-primary" />
+						Add storage location
+					</DialogTitle>
 					<DialogDescription>Register a room and shelf batches can be assigned to.</DialogDescription>
 				</DialogHeader>
 				<form id="location-form" onSubmit={handleSubmit} className="flex flex-col gap-4">

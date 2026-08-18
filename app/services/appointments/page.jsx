@@ -9,7 +9,7 @@ export default function AppointmentsPage() {
 			<AppShell>
 				<div className="flex flex-col gap-6">
 					<div>
-						<h1 className="text-3xl font-bold">Appointments</h1>
+						<h1 className="text-3xl font-bold title-gradient">Appointments</h1>
 						<p className="text-muted-foreground">Book and manage patient appointments.</p>
 					</div>
 					<AppointmentsHeader />

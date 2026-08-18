@@ -11,7 +11,7 @@ export default function MedicationPage() {
 				<AppShell>
 					<div className="flex flex-col gap-6">
 						<div>
-							<h1 className="text-3xl font-bold">Medication</h1>
+							<h1 className="text-3xl font-bold title-gradient">Medication</h1>
 							<p className="text-muted-foreground">
 								Medication stock on hand, grouped by drug — quantities, expiry and value.
 							</p>
