@@ -107,19 +107,51 @@ function createAuth(app) {
   }
 }
 
+let services = null;
+
 function initializeFirebase() {
+  if (services) return services;
+
   assertFirebaseConfig();
   const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
-  return {
+  services = {
     app,
     auth: createAuth(app),
     db: getFirestore(app),
     storage: getStorage(app),
     // Add other initialized services here .............. ............... .........
   };
+  return services;
 }
 
-const firebase = initializeFirebase();
+/**
+ * Firebase services, built on first access rather than on import.
+ *
+ * Nothing here needs Firebase during a build: every caller is a client
+ * component doing auth or Firestore work in the browser. But the root
+ * layout mounts AuthProvider, which imports this module, so an eager
+ * `initializeFirebase()` at module scope ran during static prerendering and
+ * took the whole build down on pages that never touch Firebase at all
+ * (`/_not-found` was the one that happened to render first).
+ *
+ * Behind getters, importing the module costs nothing and prerendering stays
+ * clean. The config check still runs — just at the moment something
+ * genuinely asks for a service, which in practice means in the browser.
+ */
+const firebase = {
+  get app() {
+    return initializeFirebase().app;
+  },
+  get auth() {
+    return initializeFirebase().auth;
+  },
+  get db() {
+    return initializeFirebase().db;
+  },
+  get storage() {
+    return initializeFirebase().storage;
+  },
+};
 
 export default firebase;

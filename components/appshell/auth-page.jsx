@@ -124,7 +124,11 @@ function showAuthError(setNotice, error) {
 export function AuthPage() {
 	const router = useRouter();
 	const { authUser, isFetchingAuthUser } = useAuth();
-	const { auth } = firebase;
+	// firebase.auth is deliberately NOT read here. It's a getter that builds
+	// the SDK on first touch (see firebaseInit.js), and reading it during
+	// render would construct Firebase while this page is statically
+	// prerendered — failing the build wherever the config isn't present.
+	// Every use below is inside an event handler, so each resolves it there.
 
 	const [mode, setMode] = useState("signin");
 	const isSignIn = mode === "signin";
@@ -162,6 +166,7 @@ export function AuthPage() {
 	const handleEmailSubmit = async (event) => {
 		event.preventDefault();
 		setNotice(null);
+		const { auth } = firebase;
 
 		if (!isSignIn && password.length < 6) {
 			setNotice({ type: "error", text: "Password should be at least 6 characters." });
@@ -222,6 +227,7 @@ export function AuthPage() {
 	const handleGoogleSignIn = async () => {
 		setNotice(null);
 		setPending("google");
+		const { auth } = firebase;
 
 		// Step 1 — the sign-in itself. Kept in its own try so only a genuine
 		// auth failure reports as one.

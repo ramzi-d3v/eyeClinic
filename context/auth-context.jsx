@@ -20,9 +20,15 @@ export function useAuth() {
 export function AuthProvider({ children }) {
 	const [authUser, setAuthUser] = React.useState(null);
 	const [isFetchingAuthUser, setIsFetchingAuthUser] = React.useState(true);
-	const { auth } = firebase;
 
 	React.useEffect(() => {
+		// Read inside the effect, not during render. firebase.auth is a getter
+		// that builds the SDK on first touch (see firebaseInit.js), and this
+		// provider sits in the root layout — touching it during render would
+		// construct Firebase while statically prerendering every page.
+		// Effects don't run during prerender, so this keeps the build clean.
+		const { auth } = firebase;
+
 		const unsubscribe = onAuthStateChanged(auth, (user) => {
 			if (!user) {
 				setAuthUser(null);
@@ -45,12 +51,16 @@ export function AuthProvider({ children }) {
 		});
 
 		return () => unsubscribe();
-	}, [auth]);
+		// firebase.auth is a stable singleton once built, so there's nothing
+		// here that can change and warrant re-subscribing.
+	}, []);
 
 	const signOut = React.useCallback(async () => {
-		await firebaseSignOut(auth);
+		// Same reason as the effect above: resolve the service when the user
+		// actually signs out, not while rendering.
+		await firebaseSignOut(firebase.auth);
 		Cookies.remove("authToken", { path: "/" });
-	}, [auth]);
+	}, []);
 
 	const value = React.useMemo(
 		() => ({ authUser, isFetchingAuthUser, signOut }),

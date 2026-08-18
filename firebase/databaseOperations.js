@@ -16,7 +16,11 @@ import {
 
 import firebase from "./firebaseInit";
 
-const { db } = firebase;
+// Resolved on first call, never at import. The root layout pulls this
+// module in transitively, so destructuring here would construct Firebase
+// during static prerendering and fail the build on pages that never
+// touch it — see the lazy getters in firebaseInit.js.
+const getDb = () => firebase.db;
 
 // ============================================
 // ORIGINAL FUNCTIONS (keep as is)
@@ -24,7 +28,7 @@ const { db } = firebase;
 
 const createDocument = async (data, cln) => {
   try {
-    const docRef = await addDoc(collection(db, cln), data);
+    const docRef = await addDoc(collection(getDb(), cln), data);
     return { didSucceed: true, docId: docRef.id };
   } catch (error) {
     console.error("Error creating document: ", error);
@@ -38,11 +42,11 @@ const createDocument = async (data, cln) => {
 // Mints a document id locally — no network call. Lets a caller put the row
 // into local state, and link other records to it, before the write has
 // reached the server. Pair with createDocumentWithId to actually persist.
-const newDocumentId = (cln) => doc(collection(db, cln)).id;
+const newDocumentId = (cln) => doc(collection(getDb(), cln)).id;
 
 const createDocumentWithId = async (data, cln, docId) => {
   try {
-    await setDoc(doc(db, cln, docId), data);
+    await setDoc(doc(getDb(), cln, docId), data);
     return { didSucceed: true, docId };
   } catch (error) {
     console.error("Error creating document: ", error);
@@ -57,7 +61,7 @@ const fetchDocuments = async (cln) => {
   let items = [];
   try {
     const docsQuery = query(
-      collection(db, cln), 
+      collection(getDb(), cln), 
       orderBy("createdAt", "desc")
     );
     const querySnapshot = await getDocs(docsQuery);
@@ -81,7 +85,7 @@ const fetchDocuments = async (cln) => {
 
 const updateDocument = async (collection, docId, data) => {
   try {
-    await updateDoc(doc(db, collection, docId), data);
+    await updateDoc(doc(getDb(), collection, docId), data);
     return { didSucceed: true };
   } catch (error) {
     console.log("errorrrr....", error);
@@ -91,7 +95,7 @@ const updateDocument = async (collection, docId, data) => {
 
 const deleteDocument = async (collection, docId) => {
   try {
-    await deleteDoc(doc(db, collection, docId));
+    await deleteDoc(doc(getDb(), collection, docId));
     return { didSucceed: true };
   } catch (error) {
     console.log("errorrrr....", error);
@@ -101,7 +105,7 @@ const deleteDocument = async (collection, docId) => {
 
 const getSingleDocument = async (collection, docId) => {
   try {
-    const docSnap = await getDoc(doc(db, collection, docId));
+    const docSnap = await getDoc(doc(getDb(), collection, docId));
     if (docSnap.exists()) {
       return { didSucceed: true, document: docSnap.data() };
     } else {
@@ -124,7 +128,7 @@ const getSingleDocument = async (collection, docId) => {
 // Get or create a category document with a specific ID
 const getOrCreateCategory = async (categoryName) => {
   try {
-    const docRef = doc(db, "inputs", categoryName);
+    const docRef = doc(getDb(), "inputs", categoryName);
     const docSnap = await getDoc(docRef);
     
     if (!docSnap.exists()) {
@@ -153,7 +157,7 @@ const createCategoryItem = async (categoryName, data) => {
     }
 
     const docRef = await addDoc(
-      collection(db, "inputs", categoryName, "items"),
+      collection(getDb(), "inputs", categoryName, "items"),
       data
     );
     
@@ -169,7 +173,7 @@ const fetchCategoryItems = async (categoryName) => {
   let items = [];
   try {
     // Check if category exists
-    const docRef = doc(db, "inputs", categoryName);
+    const docRef = doc(getDb(), "inputs", categoryName);
     const docSnap = await getDoc(docRef);
     
     if (!docSnap.exists()) {
@@ -177,7 +181,7 @@ const fetchCategoryItems = async (categoryName) => {
     }
 
     const docsQuery = query(
-      collection(db, "inputs", categoryName, "items"),
+      collection(getDb(), "inputs", categoryName, "items"),
       orderBy("createdAt", "desc")
     );
     const querySnapshot = await getDocs(docsQuery);
@@ -197,7 +201,7 @@ const fetchCategoryItems = async (categoryName) => {
 // Delete an item from a category's items subcollection
 const deleteCategoryItem = async (categoryName, itemId) => {
   try {
-    await deleteDoc(doc(db, "inputs", categoryName, "items", itemId));
+    await deleteDoc(doc(getDb(), "inputs", categoryName, "items", itemId));
     return { didSucceed: true };
   } catch (error) {
     console.error("Error deleting category item:", error);
@@ -208,7 +212,7 @@ const deleteCategoryItem = async (categoryName, itemId) => {
 // Update an item in a category's items subcollection
 const updateCategoryItem = async (categoryName, itemId, data) => {
   try {
-    await updateDoc(doc(db, "inputs", categoryName, "items", itemId), data);
+    await updateDoc(doc(getDb(), "inputs", categoryName, "items", itemId), data);
     return { didSucceed: true };
   } catch (error) {
     console.error("Error updating category item:", error);
@@ -219,7 +223,7 @@ const updateCategoryItem = async (categoryName, itemId, data) => {
 // Get a single item from a category's items subcollection
 const getCategoryItem = async (categoryName, itemId) => {
   try {
-    const docSnap = await getDoc(doc(db, "inputs", categoryName, "items", itemId));
+    const docSnap = await getDoc(doc(getDb(), "inputs", categoryName, "items", itemId));
     if (docSnap.exists()) {
       return { didSucceed: true, item: { ...docSnap.data(), id: docSnap.id } };
     } else {
@@ -243,7 +247,7 @@ const deleteCategory = async (categoryName) => {
     }
     
     // Then delete the category document
-    await deleteDoc(doc(db, "inputs", categoryName));
+    await deleteDoc(doc(getDb(), "inputs", categoryName));
     return { didSucceed: true };
   } catch (error) {
     console.error("Error deleting category:", error);
@@ -260,7 +264,7 @@ const fetchFeaturedTours = async () => {
   let items = [];
   try {
     const qr = query(
-      collection(db, "tour-packages"),
+      collection(getDb(), "tour-packages"),
       where("featured", "==", true),
       orderBy("createdAt", "desc")
     );
@@ -303,7 +307,7 @@ const createDynamicQuery = (db, collectionName, filters, orderByData) => {
 
 const getSingleDocByFieldName = async (cln, userFilters) => {
   try {
-    const qr = createDynamicQuery(db, cln, userFilters);
+    const qr = createDynamicQuery(getDb(), cln, userFilters);
     const docSnap = await getDocs(qr);
 
     if (!docSnap.empty) {
@@ -327,7 +331,7 @@ const getSingleDocByFieldName = async (cln, userFilters) => {
 
 const getMultipleDocsByFieldNames = async (cln, userFilters, orderByData) => {
   try {
-    const qr = createDynamicQuery(db, cln, userFilters, orderByData);
+    const qr = createDynamicQuery(getDb(), cln, userFilters, orderByData);
     const docSnap = await getDocs(qr);
 
     if (!docSnap.empty) {
@@ -355,7 +359,7 @@ const getMultipleDocsByFieldNames = async (cln, userFilters, orderByData) => {
 const getFilteredTours = async (cln, searchOptions) => {
   let items = [];
   try {
-    let tourQuery = collection(db, cln);
+    let tourQuery = collection(getDb(), cln);
 
     // Tour focus
     if (searchOptions.focus !== undefined && searchOptions.focus !== "") {
@@ -432,7 +436,7 @@ const getMultipleDocsByIds = async (cln, ids) => {
     const results = await Promise.all(
       batches.map(async (batch) => {
         const qr = query(
-          collection(db, cln),
+          collection(getDb(), cln),
           where("__name__", "in", batch)
         );
         const snap = await getDocs(qr);
