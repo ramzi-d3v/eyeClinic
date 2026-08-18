@@ -23,6 +23,46 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 
+/**
+ * Fail with the actual problem when the config is missing.
+ *
+ * initializeApp() accepts an empty config without complaining; it's the
+ * first getAuth() that rejects, deep inside the SDK, as
+ * "Firebase: Error (auth/invalid-api-key)". During a production build that
+ * surfaces as a prerender crash on whichever page happened to render first
+ * (`/_not-found`, typically) — which points nowhere near the real cause.
+ *
+ * `.env.local` is gitignored, so a deploy host has none of these unless
+ * they've been added to its own environment settings. That's the usual
+ * reason this trips: it works locally and fails on the first deploy.
+ *
+ * Each value is read off firebaseConfig rather than looked up dynamically —
+ * Next inlines `process.env.NEXT_PUBLIC_*` literally at build time, so
+ * `process.env[someVariable]` would come back undefined in the browser
+ * bundle even when the variable is set.
+ */
+function assertFirebaseConfig() {
+  const missing = Object.entries({
+    NEXT_PUBLIC_FIREBASE_API_KEY: firebaseConfig.apiKey,
+    NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: firebaseConfig.authDomain,
+    NEXT_PUBLIC_FIREBASE_PROJECT_ID: firebaseConfig.projectId,
+    NEXT_PUBLIC_FIREBASE_APP_ID: firebaseConfig.appId,
+  })
+    .filter(([, value]) => !value)
+    .map(([name]) => name);
+
+  if (missing.length) {
+    throw new Error(
+      `Firebase is not configured — missing ${missing.join(", ")}.\n` +
+        `Set these in .env.local for local development, and in your host's ` +
+        `environment variables for deploys (on Vercel: Project → Settings → ` +
+        `Environment Variables, for Production, Preview and Development). ` +
+        `They must keep the NEXT_PUBLIC_ prefix to reach the browser, and a ` +
+        `redeploy is needed after adding them.`
+    );
+  }
+}
+
 
 /**
  * Auth, with persistence that degrades instead of failing.
@@ -68,6 +108,7 @@ function createAuth(app) {
 }
 
 function initializeFirebase() {
+  assertFirebaseConfig();
   const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
   return {
